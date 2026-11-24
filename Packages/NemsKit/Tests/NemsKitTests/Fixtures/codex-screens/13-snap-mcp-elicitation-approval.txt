@@ -1,0 +1,19 @@
+› Fix the flaky login test and check the docs site.
+
+• I’ll look at the test first.
+
+
+  Field 1/1
+  Allow this request?
+  › 1. Allow   Run the tool and continue
+    2. Cancel  Cancel this tool call
+
+
+
+
+
+
+
+
+
+  enter to submit | esc to cancel

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The keep-awake helper (see NemsPowerHelper). Registered by the app through SMAppService;
+  launchd starts it on demand, as root, when the app connects to its Mach service.
+  AssociatedBundleIdentifiers is filled in at build time with the app's bundle ID
+  (NEMS_MAC_BUNDLE_ID) by the "Copy Launch Daemon" build phase.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.nems.power-helper</string>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/Nems</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>Nems</string>
+		<string>--power-helper</string>
+	</array>
+	<key>MachServices</key>
+	<dict>
+		<key>dev.nems.power-helper</key>
+		<true/>
+	</dict>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,24 @@
+{
+  "response" : {
+    "_1" : {
+      "changes" : {
+        "_0" : {
+          "branch" : "main",
+          "files" : [
+            {
+              "added" : 3,
+              "isStaged" : true,
+              "kind" : "renamed",
+              "oldPath" : "src\/b.ts",
+              "path" : "src\/a.ts",
+              "removed" : 1
+            }
+          ],
+          "paneID" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+          "repositoryRoot" : "\/Users\/me\/api-server"
+        }
+      }
+    },
+    "requestID" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20"
+  }
+}

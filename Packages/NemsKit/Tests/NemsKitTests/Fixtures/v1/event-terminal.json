@@ -1,0 +1,26 @@
+{
+  "terminal" : {
+    "_1" : {
+      "agent" : {
+        "agent" : "Claude Code",
+        "app" : "claude-code",
+        "kind" : "permission",
+        "message" : "Run tests?",
+        "progress" : 40,
+        "since" : 1762500000000,
+        "state" : "blocked",
+        "title" : "fix auth"
+      },
+      "columns" : 132,
+      "currentDirectory" : "\/Users\/me\/api-server",
+      "foregroundProcess" : "claude",
+      "lastCommand" : "pnpm test",
+      "lastCommandAt" : 1762500000000,
+      "lastLine" : "Run tests?",
+      "rows" : 40,
+      "runningCommand" : "claude",
+      "startedAt" : 1762500000000
+    },
+    "paneID" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20"
+  }
+}

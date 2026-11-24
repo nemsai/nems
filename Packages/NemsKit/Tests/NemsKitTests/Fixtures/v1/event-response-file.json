@@ -1,0 +1,16 @@
+{
+  "response" : {
+    "_1" : {
+      "file" : {
+        "_0" : {
+          "isBinary" : false,
+          "isTruncated" : false,
+          "language" : "swift",
+          "path" : "a.swift",
+          "text" : "let a = 1"
+        }
+      }
+    },
+    "requestID" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20"
+  }
+}

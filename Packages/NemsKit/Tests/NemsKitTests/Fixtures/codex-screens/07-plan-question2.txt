@@ -1,0 +1,20 @@
+ 
+• Model changed to gpt-6-luna medium for Plan mode.
+ 
+ 
+› I want to add a greeting script to this folder. Before planning, ask me (using your question
+  tool) which language to use: Python, Bash or Node, and whether it should take a name argument.
+  Then propose a short plan.
+ 
+ 
+• I’ll lock down those two choices first, then I’ll propose the short plan.
+ 
+ 
+  Question 2/2 (1 unanswered)
+  Should the script accept a name argument?
+ 
+  › 1. Yes (Recommended)  Greet the supplied name, with a simple default if omitted.              
+    2. No                 Print a fixed greeting with no argument handling.
+    3. None of the above  Optionally, add details in notes (tab)
+ 
+  tab to add notes | enter to submit all | ←/→ to navigate questions | esc to interrupt

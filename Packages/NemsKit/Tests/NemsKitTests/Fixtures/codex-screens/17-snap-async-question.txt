@@ -1,0 +1,12 @@
+› Fix the flaky login test and check the docs site.
+
+• I’ll look at the test first.
+
+
+  2 of 2
+  Second
+
+  › 1. Other
+    2. Other (write an answer)
+
+  enter submit   ⌃] skip   ⇧→ prev question

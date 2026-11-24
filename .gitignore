@@ -1,0 +1,12 @@
+.DS_Store
+xcuserdata/
+.build/
+Packages/*/.swiftpm/
+DerivedData/
+
+# Private build settings and release credentials (see Config/*.example*).
+Config/Secrets.xcconfig
+Config/release.env
+*.p8
+*.p12
+build/

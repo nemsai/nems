@@ -1,0 +1,22 @@
+› I want to add a greeting script to this folder. Before planning, ask me (using your question too…
+  and prints a greeting; if no name is supplied, it uses a simple default.
+ 
+  Changes: Keep it self-contained with no dependencies. Document a sample invocation in the script’s
+  help text or comments.
+ 
+  Check: Run it once with a name and once without one; confirm both print a greeting.
+ 
+  Assumptions: Python 3 is available. The name argument is optional.
+ 
+ 
+  Worked for 58s • 18:04                                                                            
+ 
+ 
+  Implement this plan?
+ 
+ 
+› 1. Yes, implement this plan          Switch to Default and start coding                           
+  2. Yes, clear context and implement  Start a fresh thread (current context: 3% used)
+  3. No, stay in Plan mode             Continue planning with the model
+ 
+  enter select · esc back                                                                           

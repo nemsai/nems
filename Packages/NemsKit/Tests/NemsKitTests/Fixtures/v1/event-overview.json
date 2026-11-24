@@ -1,0 +1,96 @@
+{
+  "overview" : {
+    "_0" : {
+      "groups" : [
+        {
+          "id" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+          "name" : "Client A"
+        }
+      ],
+      "mac" : {
+        "access" : "full",
+        "features" : [
+          "panes",
+          "search",
+          "terminals",
+          "code",
+          "tabs",
+          "keepAwake",
+          "notes"
+        ],
+        "id" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+        "isAppRunning" : true,
+        "keepAwake" : {
+          "mode" : {
+            "until" : {
+              "_0" : 1762500000000
+            }
+          },
+          "summary" : "Until 21:51"
+        },
+        "model" : "Mac15,6",
+        "name" : "MacBook Pro"
+      },
+      "updatedAt" : 1762500000000,
+      "workspaces" : [
+        {
+          "branch" : "main",
+          "colorHex" : "#2F6E5E",
+          "groupID" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+          "id" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+          "name" : "api-server",
+          "path" : "\/Users\/me\/api-server",
+          "selectedTabID" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+          "tabs" : [
+            {
+              "focusedPaneID" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+              "hasNote" : true,
+              "id" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+              "isPinned" : true,
+              "panes" : [
+                {
+                  "changes" : {
+                    "added" : 15,
+                    "files" : 2,
+                    "removed" : 5
+                  },
+                  "frame" : {
+                    "height" : 1,
+                    "width" : 0.5,
+                    "x" : 0,
+                    "y" : 0
+                  },
+                  "id" : "6F1C2B9A-3D4E-4F50-8A61-7B8C9D0E1F20",
+                  "isSandboxed" : true,
+                  "terminal" : {
+                    "agent" : {
+                      "agent" : "Claude Code",
+                      "app" : "claude-code",
+                      "kind" : "permission",
+                      "message" : "Run tests?",
+                      "progress" : 40,
+                      "since" : 1762500000000,
+                      "state" : "blocked",
+                      "title" : "fix auth"
+                    },
+                    "columns" : 132,
+                    "currentDirectory" : "\/Users\/me\/api-server",
+                    "foregroundProcess" : "claude",
+                    "lastCommand" : "pnpm test",
+                    "lastCommandAt" : 1762500000000,
+                    "lastLine" : "Run tests?",
+                    "rows" : 40,
+                    "runningCommand" : "claude",
+                    "startedAt" : 1762500000000
+                  },
+                  "workingDirectory" : "\/Users\/me\/api-server"
+                }
+              ],
+              "title" : "fix auth"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

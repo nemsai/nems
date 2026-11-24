@@ -1,0 +1,15 @@
+› Fix the flaky login test and check the docs site.
+
+• I’ll look at the test first.
+
+
+  docs-server needs your approval.
+
+  Reason: The server wants to read the deploy settings.
+
+
+› 1. Yes, provide the requested info (y)
+  2. No, but continue without it (n)
+  3. Cancel this request (esc)
+
+  Press enter to confirm or esc to cancel

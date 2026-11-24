@@ -1,0 +1,13 @@
+ 
+  Folder access
+  /private/tmp/claude-501/-Users-swilam-mac-apps-NemsMobile/9f5fd467-da64-46bc-9508-5b136c93ef45/s
+  cratchpad/codex-lab                                                                             
+ 
+  Trust this folder? Codex can read, edit, and run files here, subject to your permission
+  settings. Folder settings can run code automatically, even without a model request. Continue
+  only if you trust these files. Your trust decision will be saved.
+ 
+› 1. Trust and continue                                                                             
+  2. Back to Agent Command Center
+ 
+  enter continue · esc back

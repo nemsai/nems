@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_nems._tcp</string>
+	</array>
+	<!-- From Config/Base.xcconfig and the gitignored Config/Secrets.xcconfig; read through BuildConfig. -->
+	<key>NemsRelayURL</key>
+	<string>$(NEMS_RELAY_URL)</string>
+	<key>NemsRelayRegistrationKey</key>
+	<string>$(NEMS_RELAY_REGISTRATION_KEY)</string>
+	<key>NemsWebsiteURL</key>
+	<string>$(NEMS_WEBSITE_URL)</string>
+	<key>NemsAnalyticsURL</key>
+	<string>$(NEMS_ANALYTICS_URL)</string>
+	<key>NemsAnalyticsAppKey</key>
+	<string>$(NEMS_ANALYTICS_APP_KEY)</string>
+	<key>NemsUpdateFeedURL</key>
+	<string>$(NEMS_UPDATE_FEED_URL)</string>
+	<key>SUPublicEDKey</key>
+	<string>$(NEMS_UPDATE_PUBLIC_KEY)</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+</dict>
+</plist>
