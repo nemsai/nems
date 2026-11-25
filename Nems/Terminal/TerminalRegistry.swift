@@ -130,6 +130,17 @@ final class TerminalRegistry {
         questions.removeValue(forKey: id)
     }
 
+    /// Drops the pane's terminal but leaves its session in the server, so closing its tab
+    /// can be undone; `kill` ends it later.
+    func release(_ id: UUID) {
+        ServerClient.shared.send(.detach(id: id))
+        terminals.removeValue(forKey: id)?.tearDown()
+        attachQueue.removeAll { $0 == id }
+        sandboxBlocks.removeValue(forKey: id)
+        screenStatuses.removeValue(forKey: id)
+        questions.removeValue(forKey: id)
+    }
+
     /// Records what the screen says; reports live changes of the shown status.
     func setScreenStatus(_ status: AgentStatus?, for id: UUID, silently: Bool = false) {
         guard screenStatuses[id] != status else { return }

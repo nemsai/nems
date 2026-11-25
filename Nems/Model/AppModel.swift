@@ -67,6 +67,14 @@ final class AppModel {
     @ObservationIgnored let registry = TerminalRegistry.shared
     @ObservationIgnored private let store = StateStore()
     @ObservationIgnored weak var undoManager: UndoManager?
+    /// "Closed …  Undo", shown for a few seconds after closing tabs.
+    var closedTabsNotice: ClosedTabsNotice?
+    /// What `SessionFreezer` stopped in each pane of a closed tab, to resume on reopen.
+    @ObservationIgnored private var frozenSessions: [UUID: [pid_t]] = [:]
+    /// Sessions to end once the server is back.
+    @ObservationIgnored private var sessionsToEnd: Set<UUID> = []
+    @ObservationIgnored private var closedTabExpiry: Task<Void, Never>?
+    @ObservationIgnored private var didEndClosedTabsKeptBeforeLaunch = false
     /// Reopens the main window after it was closed; set by a view that can open windows.
     @ObservationIgnored var openMainWindow: (() -> Void)?
     @ObservationIgnored private var branchTask: Task<Void, Never>?
@@ -84,8 +92,16 @@ final class AppModel {
         previousLastAliveAt = UserDefaults.standard.object(forKey: Self.lastAliveKey) as? Date ?? state.lastAliveAt
         FindEverywhere.shared.model = self
         registry.onConnected = { [weak self] in
-            self?.sentSessionMeta = [:]
-            self?.syncSessionMeta()
+            guard let self else { return }
+            self.sendPendingSessionEnds()
+            if !self.didEndClosedTabsKeptBeforeLaunch {
+                self.didEndClosedTabsKeptBeforeLaunch = true
+                self.endClosedTabsKeptBeforeLaunch()
+            } else {
+                self.endExpiredClosedTabs()
+            }
+            self.sentSessionMeta = [:]
+            self.syncSessionMeta()
             let days = AppPreferences.shared.searchRetentionDays
             ServerClient.shared.send(.setHistoryRetention(days: days == 0 ? nil : days))
         }
@@ -1644,23 +1660,46 @@ final class AppModel {
     }
 
     func closeTab(_ id: UUID) {
+        closeTabKeepingSessions(id)
+        announceClosedTabs([id])
+    }
+
+    /// Closes a tab. Its shells and agents are paused, not ended, for
+    /// `closedTabLiveWindow`, so Undo or ⌘⇧T brings them back as they were.
+    private func closeTabKeepingSessions(_ id: UUID) {
         guard let location = location(ofTab: id) else { return }
         let tab = state.workspaces[location.workspace].tabs[location.tab]
         // Remember the layout and folders so ⌘⇧T can bring the tab back.
         var remembered = tab
         remembered.root = tab.root.panesUpdatedWithCurrentDirectories(registry)
-        state.closedTabs.append(ClosedTab(workspaceID: state.workspaces[location.workspace].id, tab: remembered, index: location.tab))
-        if state.closedTabs.count > 20 { state.closedTabs.removeFirst(state.closedTabs.count - 20) }
+        var closed = ClosedTab(workspaceID: state.workspaces[location.workspace].id, tab: remembered, index: location.tab)
+        // Only worth keeping while something runs: a tab closing because its shell
+        // exited has nothing to bring back.
+        let isLive = registry.isConnected && tab.root.panes.contains { $0.isTerminal && registry.sessionPIDs[$0.id] != nil }
+        if isLive { closed.liveUntil = Date().addingTimeInterval(Self.closedTabLiveWindow) }
+        state.closedTabs.append(closed)
+        if state.closedTabs.count > 20 {
+            let dropped = state.closedTabs.prefix(state.closedTabs.count - 20)
+            for old in dropped where old.liveUntil != nil { endSessions(of: old.tab) }
+            state.closedTabs.removeFirst(dropped.count)
+        }
         // The note is archived, not deleted; ⌘⇧T or the Notes Archive brings it back.
         let workspace = state.workspaces[location.workspace]
         NoteStore.shared.archive(tab: tab.id, title: title(for: tab), workspaceID: workspace.id, workspaceName: workspace.name)
 
-        for pane in tab.root.panes { endPane(pane) }
+        for pane in tab.root.panes {
+            if isLive, pane.isTerminal {
+                pauseSession(pane.id)
+            } else {
+                endPane(pane)
+            }
+        }
         state.workspaces[location.workspace].tabs.remove(at: location.tab)
         let tabs = state.workspaces[location.workspace].tabs
         if state.workspaces[location.workspace].selectedTabID == id {
             state.workspaces[location.workspace].selectedTabID = tabs.isEmpty ? nil : tabs[min(location.tab, tabs.count - 1)].id
         }
+        if isLive { scheduleClosedTabExpiry() }
         focusSelectedPaneSoon()
     }
 
@@ -1670,14 +1709,17 @@ final class AppModel {
         guard let location = location(ofTab: id) else { return }
         let others = state.workspaces[location.workspace].tabs.filter { $0.id != id && !$0.isPinned }
         // Closed from the right so reopening restores the original order.
-        for tab in others.reversed() { closeTab(tab.id) }
+        for tab in others.reversed() { closeTabKeepingSessions(tab.id) }
+        announceClosedTabs(others.reversed().map(\.id))
         selectTab(id)
     }
 
     /// Closes every unpinned tab in a workspace. Pinned tabs stay, like in Safari.
     func closeAllTabs(inWorkspace workspaceID: UUID) {
         guard let workspace = state.workspaces.first(where: { $0.id == workspaceID }) else { return }
-        for tab in workspace.tabs.filter({ !$0.isPinned }).reversed() { closeTab(tab.id) }
+        let tabs = workspace.tabs.filter { !$0.isPinned }.reversed().map(\.id)
+        for id in tabs { closeTabKeepingSessions(id) }
+        announceClosedTabs(tabs)
     }
 
     /// Whether `closeOtherTabs` would close anything.
@@ -1690,25 +1732,139 @@ final class AppModel {
         state.closedTabs.contains { closed in state.workspaces.contains { $0.id == closed.workspaceID } }
     }
 
-    /// Reopens the most recently closed tab with its layout; each pane starts a new shell
-    /// in the folder it was in.
+    /// Reopens the most recently closed tab with its layout. Within a minute of closing,
+    /// its sessions come back as they were; after that each pane starts a new shell in
+    /// the folder it was in.
     func reopenClosedTab() {
         while let closed = state.closedTabs.popLast() {
-            guard let w = state.workspaces.firstIndex(where: { $0.id == closed.workspaceID }) else { continue }
-            var tab = closed.tab
-            let closedID = tab.id
+            if reopen(closed) { return }
+        }
+    }
+
+    /// Undo for the close that closed `ids` (the notice's button, ⌘Z): reopens those of
+    /// them still closed, in the order they were.
+    func undoClose(_ ids: [UUID]) {
+        closedTabsNotice = nil
+        for id in ids.reversed() {
+            guard let index = state.closedTabs.lastIndex(where: { $0.tab.id == id }) else { continue }
+            reopen(state.closedTabs.remove(at: index))
+        }
+    }
+
+    /// Puts a closed tab back. False when its workspace is gone.
+    @discardableResult
+    private func reopen(_ closed: ClosedTab) -> Bool {
+        guard let w = state.workspaces.firstIndex(where: { $0.id == closed.workspaceID }) else {
+            if closed.liveUntil != nil { endSessions(of: closed.tab) }
+            return false
+        }
+        var tab = closed.tab
+        let closedID = tab.id
+        // Before the first connection, a kept tab is from the last run and can't resume.
+        if closed.liveUntil != nil, !didEndClosedTabsKeptBeforeLaunch {
+            endSessions(of: closed.tab)
+        }
+        if closed.liveUntil != nil, didEndClosedTabsKeptBeforeLaunch {
+            // Its sessions still run in the server: same ids, so the panes attach to them.
+            for pane in tab.root.panes where pane.isTerminal { resumeSession(pane.id) }
+            scheduleClosedTabExpiry()
+        } else {
             tab.id = UUID()
             tab.root = tab.root.withFreshIDs()
-            NoteStore.shared.restore(closedID, to: tab.id)
             tab.focusedPaneID = tab.root.panes.first?.id ?? tab.focusedPaneID
-            tab.zoomedPaneID = nil
-            let index = min(closed.index, state.workspaces[w].tabs.count)
-            state.workspaces[w].tabs.insert(tab, at: index)
-            state.workspaces[w].selectedTabID = tab.id
-            state.selectedWorkspaceID = state.workspaces[w].id
-            focusSelectedPaneSoon()
+        }
+        NoteStore.shared.restore(closedID, to: tab.id)
+        tab.zoomedPaneID = nil
+        if closedTabsNotice?.tabIDs.contains(closedID) == true { closedTabsNotice = nil }
+        let index = min(closed.index, state.workspaces[w].tabs.count)
+        state.workspaces[w].tabs.insert(tab, at: index)
+        state.workspaces[w].selectedTabID = tab.id
+        state.selectedWorkspaceID = state.workspaces[w].id
+        focusSelectedPaneSoon()
+        return true
+    }
+
+    // MARK: - Closed tabs kept alive
+
+    /// How long a closed tab's sessions wait, paused, for Undo or ⌘⇧T.
+    static let closedTabLiveWindow: TimeInterval = 60
+
+    /// Stops a closed tab's processes and drops its terminal; the session stays.
+    private func pauseSession(_ id: UUID) {
+        if let shell = registry.sessionPIDs[id] {
+            frozenSessions[id] = SessionFreezer.freeze(shell: shell)
+        }
+        registry.release(id)
+    }
+
+    private func resumeSession(_ id: UUID) {
+        if let pids = frozenSessions.removeValue(forKey: id) { SessionFreezer.thaw(pids) }
+    }
+
+    /// Ends the sessions a closed tab kept. They're resumed first, so they get the hangup
+    /// like any closed terminal instead of being killed while stopped.
+    private func endSessions(of tab: TerminalTab) {
+        for pane in tab.root.panes where pane.isTerminal {
+            resumeSession(pane.id)
+            if !registry.isConnected { sessionsToEnd.insert(pane.id) }
+            registry.kill(pane.id)
+        }
+    }
+
+    /// Ends the kept sessions whose time is up (all of them with `everything`).
+    private func endExpiredClosedTabs(everything: Bool = false) {
+        let now = Date()
+        for index in state.closedTabs.indices {
+            guard let until = state.closedTabs[index].liveUntil, everything || until <= now else { continue }
+            endSessions(of: state.closedTabs[index].tab)
+            state.closedTabs[index].liveUntil = nil
+        }
+        scheduleClosedTabExpiry()
+    }
+
+    private func scheduleClosedTabExpiry() {
+        closedTabExpiry?.cancel()
+        guard let next = state.closedTabs.compactMap(\.liveUntil).min() else {
+            closedTabExpiry = nil
             return
         }
+        closedTabExpiry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow) + 0.1))
+            guard !Task.isCancelled else { return }
+            self?.endExpiredClosedTabs()
+        }
+    }
+
+    /// At launch: sessions a closed tab kept before Nems quit can't be resumed (what
+    /// paused them is gone with that run), so they end once the server is reachable.
+    private func endClosedTabsKeptBeforeLaunch() {
+        endExpiredClosedTabs(everything: true)
+    }
+
+    /// The kills that couldn't be sent while the server was away.
+    private func sendPendingSessionEnds() {
+        for id in sessionsToEnd { registry.kill(id) }
+        sessionsToEnd = []
+    }
+
+    /// Shows "Closed …  Undo" for a few seconds, and registers the same undo for ⌘Z. Only
+    /// for tabs that kept something running: a tab that closed because its shell exited
+    /// has nothing to bring back (⌘⇧T still reopens it).
+    private func announceClosedTabs(_ ids: [UUID]) {
+        let closed = ids.filter { id in state.closedTabs.contains { $0.tab.id == id && $0.liveUntil != nil } }
+        guard !closed.isEmpty else { return }
+        let titles = closed.compactMap { id in state.closedTabs.last { $0.tab.id == id }.map { title(for: $0.tab) } }
+        let notice = ClosedTabsNotice(tabIDs: closed, title: closed.count == 1 ? "Closed \u{201C}\(titles.first ?? "tab")\u{201D}" : "Closed \(closed.count) tabs")
+        closedTabsNotice = notice
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            if self?.closedTabsNotice?.id == notice.id { self?.closedTabsNotice = nil }
+        }
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated { model.undoClose(closed) }
+        }
+        undoManager.setActionName(closed.count == 1 ? "Close Tab" : "Close Tabs")
     }
 
     /// Same folders, layout and commands in a new tab next to the original.

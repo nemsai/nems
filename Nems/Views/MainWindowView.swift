@@ -71,6 +71,14 @@ struct MainWindowView: View {
                 WelcomeView()
             }
             StatusBarView()
+                .overlay(alignment: .top) {
+                    if let notice = model.closedTabsNotice {
+                        ClosedTabsNoticeView(notice: notice)
+                            .alignmentGuide(.top) { $0[.bottom] + 10 }
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.18), value: model.closedTabsNotice)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.windowBackground.opacity(Theme.surfaceOpacity))

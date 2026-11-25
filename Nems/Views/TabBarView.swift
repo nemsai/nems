@@ -417,6 +417,10 @@ private struct TabChip: View {
         Button("Close Other Tabs") { model.closeOtherTabs(tab.id) }
             .disabled(!model.hasOtherClosableTabs(tab.id))
         Button("Close All Tabs") { model.closeAllTabs(inWorkspace: workspace.id) }
+        Divider()
+        Button("Reopen Closed Tab") { model.reopenClosedTab() }
+            .keyboardShortcut("t", modifiers: [.command, .shift])
+            .disabled(!model.canReopenClosedTab)
     }
 
     private func beginRename() {

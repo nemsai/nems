@@ -177,6 +177,9 @@ struct ClosedTab: Codable, Equatable {
     var workspaceID: UUID
     var tab: TerminalTab
     var index: Int
+    /// Until when its sessions are kept, paused, so reopening it brings back what ran
+    /// there; nil once they ended (reopening starts new shells).
+    var liveUntil: Date?
 }
 
 /// Everything saved to `state.json`.
