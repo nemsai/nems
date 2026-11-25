@@ -437,9 +437,14 @@ final class RemoteHost: @unchecked Sendable {
         send(.event(event), to: peer)
     }
 
-    private func send(_ packet: RemotePacket, to peer: Peer) {
+    private func send(_ packet: RemotePacket, to peer: Peer, sent: (@Sendable (_ bytes: Int) -> Void)? = nil) {
         guard !peer.isClosed, let bytes = try? peer.core.seal(packet) else { return }
-        peer.transport.send(bytes)
+        guard let sent else {
+            peer.transport.send(bytes)
+            return
+        }
+        let count = bytes.count
+        peer.transport.send(bytes) { sent(count) }
     }
 
     /// A last word, then the connection closes once it has been sent.
@@ -454,8 +459,8 @@ final class RemoteHost: @unchecked Sendable {
         }
     }
 
-    private func respond(_ requestID: UUID, _ response: RemoteResponse, to peer: Peer) {
-        send(.response(requestID: requestID, response), to: peer)
+    private func respond(_ requestID: UUID, _ response: RemoteResponse, to peer: Peer, sent: (@Sendable (_ bytes: Int) -> Void)? = nil) {
+        send(.event(.response(requestID: requestID, response)), to: peer, sent: sent)
     }
 
     // MARK: - Requests
@@ -589,7 +594,9 @@ final class RemoteHost: @unchecked Sendable {
             if let fit, device.access == .full { applyFit(fit, to: session, by: peer) }
             let size = session.process.size()
             respond(envelope.id, .terminalOpened(paneID: id, size: RemoteTerminalSize(columns: size.columns, rows: size.rows)), to: peer)
-            _ = server.attachRemote(client, to: id)
+            if let replay = server.attachRemote(client, to: id) {
+                Self.logTiming("opened a pane \(Self.route(of: peer)): sent \(Self.kilobytes(replay.sent)) of the \(Self.kilobytes(replay.kept)) of output kept")
+            }
             log(device, "Opened \(describePane(id))")
 
         case .closeTerminal(let id):
@@ -637,15 +644,25 @@ final class RemoteHost: @unchecked Sendable {
             let directory = session.currentDirectory ?? session.pendingCommand?.directory ?? session.spec.workingDirectory
             let startedAt = session.pendingCommand?.startedAt ?? session.startedAt
             let transcript = session.agentTranscript
+            let route = Self.route(of: peer)
             // Reading the log is off the server queue; the answer is sealed back on it.
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let started = DispatchTime.now()
                 // The log the agent's hooks named, else the newest in its folder.
                 let named = transcript.map { URL(filePath: $0) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-                let items = (named ?? AgentSessionLog.file(agent: agent, directory: directory, startedAt: startedAt, seenAt: Date()))
-                    .map { AgentFeedReader.feed(fromFileAt: $0, agent: agent, directory: directory) } ?? []
+                let file = named ?? AgentSessionLog.file(agent: agent, directory: directory, startedAt: startedAt, seenAt: Date())
+                let items = file.map { AgentFeedReader.feed(fromFileAt: $0, agent: agent, directory: directory) } ?? []
+                let read = Self.milliseconds(since: started)
+                let logSize = file.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
                 self?.queue.async { [weak self] in
                     guard let self, !peer.isClosed else { return }
-                    self.respond(envelope.id, .feed(items), to: peer)
+                    let answering = DispatchTime.now()
+                    self.respond(envelope.id, .feed(items), to: peer) { bytes in
+                        // Only the slow ones, or the log fills up every two seconds.
+                        let sending = Self.milliseconds(since: answering)
+                        guard read + sending >= 250 else { return }
+                        Self.logTiming("transcript \(route): read \(Self.kilobytes(logSize)) of log in \(read) ms, sent \(items.count) items (\(Self.kilobytes(bytes))) in \(sending) ms")
+                    }
                 }
             }
 
@@ -847,6 +864,24 @@ final class RemoteHost: @unchecked Sendable {
         return urgent
     }
 
+    /// Into the server's log: how long what a phone waits for takes, to find why a pane
+    /// or a transcript is slow to show.
+    static func logTiming(_ message: String) {
+        FileHandle.standardError.write(Data("[\(Date().formatted(.iso8601))] Remote timing: \(message)\n".utf8))
+    }
+
+    private static func route(of peer: Peer) -> String {
+        peer.isThroughRelay ? "from anywhere" : "on this network"
+    }
+
+    static func kilobytes(_ bytes: Int) -> String {
+        bytes >= 1024 * 1024 ? String(format: "%.1f MB", Double(bytes) / 1_048_576) : "\(bytes / 1024) KB"
+    }
+
+    static func milliseconds(since start: DispatchTime) -> Int {
+        Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
+    }
+
     /// Into the server's log (its standard error): why an alert went out or didn't.
     static func logPush(_ message: String) {
         FileHandle.standardError.write(Data("[\(Date().formatted(.iso8601))] Push: \(message)\n".utf8))
@@ -860,7 +895,16 @@ final class RemoteHost: @unchecked Sendable {
         switch frame {
         case .data(let id, let bytes):
             guard peer.openTerminals.contains(id) else { return }
-            send(.terminal(paneID: id, bytes: bytes), to: peer)
+            // A pane's replay, mostly: how long the network takes to carry it.
+            guard bytes.count >= 64 * 1024 else {
+                send(.terminal(paneID: id, bytes: bytes), to: peer)
+                return
+            }
+            let route = Self.route(of: peer)
+            let started = DispatchTime.now()
+            send(.terminal(paneID: id, bytes: bytes), to: peer) { sent in
+                Self.logTiming("sent \(Self.kilobytes(sent)) of terminal output \(route) in \(Self.milliseconds(since: started)) ms")
+            }
         case .control:
             guard let message = try? frame.decodeMessage(ServerMessage.self) else { return }
             switch message {

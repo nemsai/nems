@@ -27,12 +27,47 @@ struct ReplayBuffer {
     /// What to send a client attaching now: the modes the dropped output left behind, then
     /// the output kept.
     var screen: Data {
-        guard !droppedModes.isEmpty else { return bytes }
+        Self.preamble(droppedModes) + bytes
+    }
+
+    /// Like `screen`, but at most about `limit` bytes of output, for a phone: a full-screen
+    /// agent redraws all the time, so the end rebuilds its screen, and the start would
+    /// only cost seconds on a slow network. It starts at a frame (a synchronized update)
+    /// near the cut when there is one, else at a line, with the modes of everything
+    /// left out.
+    func screen(limit: Int) -> Data {
+        guard bytes.count > limit else { return screen }
+        let array = [UInt8](bytes)
+        var cut = array.count - limit
+        if let frame = Self.firstIndex(of: Self.frameStart, in: array, from: cut, before: min(array.count, cut + 64 * 1024)) {
+            cut = frame
+        } else if let newline = array[cut..<min(array.count, cut + 4096)].firstIndex(of: 0x0A) {
+            cut = newline + 1
+        }
+        var modes = droppedModes
+        Self.applyModes(in: Array(array[..<cut]), to: &modes)
+        return Self.preamble(modes) + Data(array[cut...])
+    }
+
+    /// Where a synchronized update, one whole redraw of a full-screen program, begins.
+    private static let frameStart = Array("\u{1b}[?2026h".utf8)
+
+    private static func firstIndex(of sequence: [UInt8], in array: [UInt8], from start: Int, before end: Int) -> Int? {
+        var index = start
+        while index < end {
+            if array[index] == 0x1B, matches(array, at: index, sequence) { return index }
+            index += 1
+        }
+        return nil
+    }
+
+    /// The escape sequences that set `modes` again.
+    private static func preamble(_ modes: [Int: Bool]) -> Data {
         var preamble = Data()
-        for (mode, isSet) in droppedModes.sorted(by: { $0.key < $1.key }) {
+        for (mode, isSet) in modes.sorted(by: { $0.key < $1.key }) {
             preamble.append(contentsOf: Array("\u{1b}[?\(mode)\(isSet ? "h" : "l")".utf8))
         }
-        return preamble + bytes
+        return preamble
     }
 
     /// The last `count` bytes (all of them when there are fewer).

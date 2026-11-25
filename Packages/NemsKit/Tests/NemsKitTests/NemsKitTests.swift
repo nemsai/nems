@@ -185,6 +185,38 @@ private final class HangUpLog: @unchecked Sendable {
         buffer.append(Data("\u{1b}[?1049h\u{1b}[?1000h".utf8))
         #expect(buffer.screen == buffer.bytes)
     }
+
+    @Test func aShortReplayUnderTheLimitIsTheWholeScreen() {
+        var buffer = ReplayBuffer(capacity: 1024)
+        buffer.append(Data("\u{1b}[?1049hhello\n".utf8))
+        #expect(buffer.screen(limit: 512) == buffer.screen)
+    }
+
+    /// A phone gets the end, from a line, with the modes the start set.
+    @Test func aLimitedReplayStartsAtALineWithTheModesBefore() {
+        var buffer = ReplayBuffer(capacity: 4096)
+        buffer.append(Data("\u{1b}[?1049h\u{1b}[?2004h\n".utf8))
+        for index in 0..<100 {
+            buffer.append(Data("line \(index)\n".utf8))
+        }
+        let replay = String(decoding: buffer.screen(limit: 200), as: UTF8.self)
+        let preamble = "\u{1b}[?1049h\u{1b}[?2004h"
+        #expect(replay.hasPrefix(preamble + "line "))
+        #expect(replay.hasSuffix("line 99\n"))
+        #expect(replay.utf8.count <= preamble.utf8.count + 200)
+    }
+
+    /// A full-screen agent's redraws: the replay starts at a whole one.
+    @Test func aLimitedReplayStartsAtAFrame() {
+        var buffer = ReplayBuffer(capacity: 8192)
+        buffer.append(Data("\u{1b}[?1049h".utf8))
+        for index in 0..<100 {
+            buffer.append(Data("\u{1b}[?2026h\u{1b}[H frame \(index) \u{1b}[?2026l".utf8))
+        }
+        let replay = String(decoding: buffer.screen(limit: 300), as: UTF8.self)
+        #expect(replay.hasPrefix("\u{1b}[?1049h\u{1b}[?2026h\u{1b}[H frame "))
+        #expect(replay.hasSuffix("frame 99 \u{1b}[?2026l"))
+    }
 }
 
 /// Collects what a test client receives.

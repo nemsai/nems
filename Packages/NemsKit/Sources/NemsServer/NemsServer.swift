@@ -268,18 +268,26 @@ public final class NemsServer: @unchecked Sendable {
     }
 
     /// Shows a session to a phone at its current size (the Mac's): no resize, so the
-    /// Mac's layout and full-screen programs are left alone. Sends the recent output.
-    func attachRemote(_ client: Client, to id: UUID) -> SessionInfo? {
+    /// Mac's layout and full-screen programs are left alone. Sends the end of the recent
+    /// output (`remoteReplayLimit`); answers how much was sent, of how much kept.
+    @discardableResult
+    func attachRemote(_ client: Client, to id: UUID) -> (sent: Int, kept: Int)? {
         guard let session = sessions[id] else { return nil }
         let key = ObjectIdentifier(client)
         session.attachedClients.insert(key)
         client.attached.insert(id)
-        client.connection.send(Frame.data(session: id, bytes: session.replay.screen))
+        let replay = session.replay.screen(limit: Self.remoteReplayLimit)
+        client.connection.send(Frame.data(session: id, bytes: replay))
         if let status = session.exitStatus {
             client.connection.send(ServerMessage.exited(id: id, status: status))
         }
-        return session.info
+        return (replay.count, session.replay.bytes.count)
     }
+
+    /// The most recent output a phone gets when it opens a pane. The Mac's own window
+    /// keeps all of it (`replayCapacity`); a phone on a slow network would wait seconds
+    /// for megabytes of an agent's old redraws.
+    static let remoteReplayLimit = 512 * 1024
 
     func detachRemote(_ client: Client, from id: UUID) {
         client.attached.remove(id)
