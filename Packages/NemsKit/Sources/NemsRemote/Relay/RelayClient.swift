@@ -299,6 +299,35 @@ public final class RelaySocket: @unchecked Sendable {
         connect(forceRefresh: false)
     }
 
+    /// The network changed, the Mac woke or the app came to the front: a connection that
+    /// looks fine may be dead (its network went away without a word, and nothing would
+    /// notice for half a minute). Asks the relay, and connects again at once when it
+    /// doesn't answer within `timeout`. Not connected: tries now.
+    public func checkConnection(timeout: TimeInterval = 3) {
+        guard isRunning else { return }
+        guard welcome != nil else {
+            reconnectNow()
+            return
+        }
+        probe(timeout: timeout, reason: "No answer from the relay after the network changed")
+    }
+
+    /// A ping, and the connection given up when nothing at all comes back in `timeout`
+    /// (anything counts: on a slow link a pong may queue behind other data).
+    private func probe(timeout: TimeInterval, reason: String) {
+        let attempt = generation
+        let sentAt = Date()
+        send(RelayEnvelope(kind: .ping))
+        queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
+            guard let self, attempt == self.generation, self.welcome != nil, self.lastReceived < sentAt else { return }
+            self.failures = 0
+            self.lost(reason, retryAfter: 0)
+        }
+    }
+
+    /// How long a heartbeat's ping may go unanswered before the connection counts as dead.
+    static let pingTimeout: TimeInterval = 10
+
     /// Queues an envelope; false when not connected. `sent` runs on the queue once it left.
     @discardableResult
     public func send(_ envelope: RelayEnvelope, sent: (@Sendable () -> Void)? = nil) -> Bool {
@@ -461,11 +490,9 @@ public final class RelaySocket: @unchecked Sendable {
         timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
         timer.setEventHandler { [weak self] in
             guard let self, self.welcome != nil else { return }
-            if Date().timeIntervalSince(self.lastReceived) > interval * 3 {
-                self.lost("No answer from the relay")
-                return
-            }
-            self.send(RelayEnvelope(kind: .ping))
+            // A dead connection is noticed within a beat and the ping's timeout, not
+            // three beats: the phone or Mac moved networks, and should be back soon.
+            self.probe(timeout: Self.pingTimeout, reason: "No answer from the relay")
         }
         heartbeat = timer
         timer.resume()

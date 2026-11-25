@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import NemsRemote
 
 /// This Mac on the relay, for phones that aren't on the same network. Registers once
@@ -73,6 +74,31 @@ final class RelayHostLink: @unchecked Sendable {
         self.store = store
     }
 
+    /// Network changes (Wi-Fi to Ethernet, a new network, waking from sleep): the link
+    /// may be dead without knowing, and phones can't reach this Mac until it's back.
+    private var pathMonitor: NWPathMonitor?
+    private var lastPath: NWPath?
+
+    private func startMonitoringPath() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        lastPath = nil
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            // The first update is the network as it is now, not a change.
+            defer { self.lastPath = path }
+            guard let previous = self.lastPath, path.status == .satisfied, path != previous else { return }
+            self.networkChanged()
+        }
+        monitor.start(queue: queue)
+        pathMonitor = monitor
+    }
+
+    /// Checks the link now (and tests do, to stand in for the network changing).
+    func networkChanged() {
+        socket?.checkConnection()
+    }
+
     var status: RemoteRelayStatus? {
         guard let config = store.config.relay else { return nil }
         return RemoteRelayStatus(url: config.url, hostID: config.hostID, isConnected: isConnected, problem: passProblem ?? problem, hasAccount: accountToken != nil, isEntitled: isEntitled)
@@ -111,6 +137,7 @@ final class RelayHostLink: @unchecked Sendable {
     private func start() {
         guard !isRunning else { return }
         isRunning = true
+        startMonitoringPath()
         if store.config.relay?.hostID == nil || store.config.relay?.refreshToken == nil {
             register()
         } else {
@@ -121,6 +148,8 @@ final class RelayHostLink: @unchecked Sendable {
     private func stop() {
         isRunning = false
         passTimer?.cancel()
+        pathMonitor?.cancel()
+        pathMonitor = nil
         socket?.stop()
         socket = nil
         // `tokens` stays: a refresh token works once, so there is only ever one holder.

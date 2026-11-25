@@ -81,6 +81,14 @@ for packet in result.packets {
 }
 ```
 
+Always send `result.outgoing`, even after the handshake: the core also writes the
+`received` acknowledgements there. With a Mac that offers `terminalFlow`, the phone says
+every 32 KB how much terminal output reached it, and the Mac keeps at most 192 KB ahead.
+A phone that falls behind gets the pane's screen again, starting with a reset, instead of
+the backlog. Large output arrives compressed (LZFSE) for phones whose `RemoteClientInfo`
+lists `compressedTerminal`, which it does by default; `RemotePacket(decoding:)` unpacks it,
+so it still reads as `.terminal`.
+
 `RemoteClientCore` handles the handshake, then sends `pair` or `hello` by itself. Wait for
 `RemoteEvent.welcome` before you send anything else. If the Mac answers with
 `RemoteEvent.unpaired`, the device was removed on the Mac: forget the Mac and show the

@@ -287,3 +287,62 @@ import Testing
         #expect(RemoteRequest.setNotifications(onlyNeedsYou).feature == .notificationSettings)
     }
 }
+
+/// Terminal output compressed for phones that read it (`RemotePacket.compressedTerminalKind`).
+@Suite struct TerminalCompressionTests {
+    private func redraws(_ count: Int) -> Data {
+        var data = Data()
+        for frame in 0..<count {
+            data.append(Data("\u{1b}[?2026h\u{1b}[H  frame \(frame): ✻ Thinking… (esc to interrupt)\r\n\u{1b}[?2026l".utf8))
+        }
+        return data
+    }
+
+    @Test func aBigOutputGoesCompressedAndComesBackTheSame() throws {
+        let pane = UUID()
+        let packet = RemotePacket.terminal(paneID: pane, bytes: redraws(2000))
+        let encoded = packet.encoded(compressingTerminal: true)
+        #expect(encoded.first == RemotePacket.compressedTerminalKind)
+        #expect(encoded.count * 5 < packet.encoded.count)
+        #expect(try RemotePacket(decoding: encoded) == packet)
+    }
+
+    @Test func smallOutputAndOlderPhonesGetItAsIs() throws {
+        let small = RemotePacket.terminal(paneID: UUID(), bytes: Data("ls\r\n".utf8))
+        #expect(small.encoded(compressingTerminal: true).first == RemotePacket.terminalKind)
+        let big = RemotePacket.terminal(paneID: UUID(), bytes: redraws(500))
+        #expect(big.encoded.first == RemotePacket.terminalKind)
+        let message = RemotePacket.message(Data(repeating: 0x61, count: 10_000))
+        #expect(message.encoded(compressingTerminal: true) == message.encoded)
+    }
+
+    @Test func outputThatDoesntShrinkGoesAsIs() {
+        let random = Data((0..<64 * 1024).map { _ in UInt8.random(in: 0...255) })
+        let packet = RemotePacket.terminal(paneID: UUID(), bytes: random)
+        #expect(packet.encoded(compressingTerminal: true) == packet.encoded)
+    }
+
+    /// Never more unpacked than the packet says, and never more than the limit.
+    @Test func aPacketLyingAboutItsSizeIsRefused() throws {
+        let pane = UUID()
+        let encoded = RemotePacket.terminal(paneID: pane, bytes: redraws(2000)).encoded(compressingTerminal: true)
+        let sizeRange = (1 + 16)..<(1 + 20)
+        for size in [UInt32(10), UInt32(RemotePacket.maximumUnpackedSize + 1), 0] {
+            var lying = encoded
+            withUnsafeBytes(of: size.bigEndian) { lying.replaceSubrange(sizeRange, with: $0) }
+            #expect(throws: RemoteWireError.self) { try RemotePacket(decoding: lying) }
+        }
+        #expect(throws: RemoteWireError.self) { try RemotePacket(decoding: encoded.prefix(21)) }
+    }
+
+    @Test func phonesSayWhatTheyRead() throws {
+        let info = RemoteClientInfo(deviceID: UUID(), name: "iPhone", kind: "iPhone", appVersion: "1.0")
+        #expect(info.acceptsCompressedTerminal && info.acceptsTerminalFlow)
+        let decoded = try JSONDecoder.nemsRemote.decode(RemoteClientInfo.self, from: try JSONEncoder.nemsRemote.encode(info))
+        #expect(decoded == info)
+        // An older phone says nothing: it gets output as before.
+        let old = #"{"deviceID":"\#(UUID().uuidString)","name":"iPhone","kind":"iPhone","appVersion":"1.0"}"#
+        let older = try JSONDecoder.nemsRemote.decode(RemoteClientInfo.self, from: Data(old.utf8))
+        #expect(older.accepts == nil && !older.acceptsCompressedTerminal && !older.acceptsTerminalFlow)
+    }
+}

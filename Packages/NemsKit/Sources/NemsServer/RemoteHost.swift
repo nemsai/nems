@@ -54,7 +54,7 @@ final class RemoteHost: @unchecked Sendable {
     private var endpoints: [PairingInvitation.Endpoint] = []
     private var problem: String?
     /// Access from anywhere; idle unless a relay is set up.
-    private var relay: RelayHostLink!
+    private(set) var relay: RelayHostLink!
     /// Bumped by every startPairing/cancelPairing, so a late relay code is dropped.
     private var pairingGeneration = 0
     private let advertisesAsThisMac: Bool
@@ -225,6 +225,13 @@ final class RemoteHost: @unchecked Sendable {
         var isSubscribed = false
         var lastOverview: RemoteOverview?
         var openTerminals: Set<UUID> = []
+        /// Terminal flow (`RemoteFeature.terminalFlow`): the sealed terminal bytes sent and
+        /// the phone said it got, and the panes whose output was held back meanwhile.
+        var holdsTerminalBack = false
+        var terminalSent = 0
+        var terminalAcknowledged = 0
+        var heldBack: Set<UUID> = []
+        var terminalInFlight: Int { terminalSent - terminalAcknowledged }
         var lastTypingLog: [UUID: Date] = [:]
         var isClosed = false
         var isThroughRelay: Bool { transport is RelayRemoteTransport }
@@ -439,6 +446,8 @@ final class RemoteHost: @unchecked Sendable {
 
     private func send(_ packet: RemotePacket, to peer: Peer, sent: (@Sendable (_ bytes: Int) -> Void)? = nil) {
         guard !peer.isClosed, let bytes = try? peer.core.seal(packet) else { return }
+        // What the phone counts: the record, not its length prefix.
+        if case .terminal = packet { peer.terminalSent += bytes.count - 4 }
         guard let sent else {
             peer.transport.send(bytes)
             return
@@ -509,7 +518,7 @@ final class RemoteHost: @unchecked Sendable {
                 sendAndClose(.unpaired, to: peer)
                 return
             }
-            admit(peer, as: device, requestID: envelope.id)
+            admit(peer, as: device, info: info, requestID: envelope.id)
         case .pair(let info, let proof):
             // After a typed code, only that exchange's invitation, for that device.
             let typed = peer.codeInvitation
@@ -533,13 +542,13 @@ final class RemoteHost: @unchecked Sendable {
             store.devices.append(device)
             sendToApp(.paired(device))
             log(device, "Paired")
-            admit(peer, as: device, requestID: envelope.id)
+            admit(peer, as: device, info: info, requestID: envelope.id)
         default:
             close(peer)
         }
     }
 
-    private func admit(_ peer: Peer, as device: RemoteDevice, requestID: UUID) {
+    private func admit(_ peer: Peer, as device: RemoteDevice, info: RemoteClientInfo, requestID: UUID) {
         // A device reconnecting doesn't count against itself: its old connection may linger.
         let others = peers.values.filter { $0 !== peer && $0.device != nil && $0.device?.id != device.id }
         guard others.count < Self.maximumPeers else {
@@ -548,6 +557,8 @@ final class RemoteHost: @unchecked Sendable {
         }
         peer.device = device
         peer.core.deviceAdmitted()
+        peer.core.compressesTerminal = info.acceptsCompressedTerminal
+        peer.holdsTerminalBack = info.acceptsTerminalFlow
         if let tunnel = peer.transport as? RelayRemoteTransport { relay.admitted(tunnel, as: device.id) }
         peer.client = server.addRemoteClient(PeerConnection(host: self, peer: ObjectIdentifier(peer)))
         updateDevice(device.id) { $0.isConnected = true; $0.lastSeenAt = Date() }
@@ -585,6 +596,7 @@ final class RemoteHost: @unchecked Sendable {
 
         case .openTerminal(let id, let fit):
             peer.openTerminals.insert(id)
+            peer.heldBack.remove(id)
             // Answer first, so the phone sizes its terminal before the replay arrives.
             guard let session = server.sessions[id] else {
                 peer.openTerminals.remove(id)
@@ -602,6 +614,7 @@ final class RemoteHost: @unchecked Sendable {
         case .closeTerminal(let id):
             endFit(of: id, by: peer)
             peer.openTerminals.remove(id)
+            peer.heldBack.remove(id)
             server.detachRemote(client, from: id)
             respond(envelope.id, .ok, to: peer)
 
@@ -716,6 +729,11 @@ final class RemoteHost: @unchecked Sendable {
         case .setNotifications(let preferences):
             updateDevice(device.id) { $0.notifications = preferences }
             respond(envelope.id, .ok, to: peer)
+
+        case .received(let bytes):
+            // Not answered: it comes every few dozen kilobytes.
+            peer.terminalAcknowledged = min(peer.terminalSent, max(peer.terminalAcknowledged, bytes))
+            catchUp(peer)
 
         default:
             respond(envelope.id, .failure("Unknown request."), to: peer)
@@ -864,6 +882,24 @@ final class RemoteHost: @unchecked Sendable {
         return urgent
     }
 
+    /// How far terminal output may run ahead of what a phone said it got. A request waits
+    /// behind at most this much (about a second on 3G), and a window a round trip long
+    /// still carries megabytes a second on a good network.
+    static let terminalWindow = 192 * 1024
+
+    /// The phone caught up with what was sent: the panes held back get their screen again,
+    /// from a reset, as when a pane opens.
+    private func catchUp(_ peer: Peer) {
+        guard !peer.heldBack.isEmpty, peer.terminalInFlight < Self.terminalWindow / 2 else { return }
+        let panes = peer.heldBack
+        peer.heldBack = []
+        for id in panes where peer.openTerminals.contains(id) {
+            guard let session = server.sessions[id] else { continue }
+            let screen = Data("\u{1b}c\u{1b}[3J".utf8) + session.replay.screen(limit: NemsServer.remoteReplayLimit)
+            send(.terminal(paneID: id, bytes: screen), to: peer)
+        }
+    }
+
     /// Into the server's log: how long what a phone waits for takes, to find why a pane
     /// or a transcript is slow to show.
     static func logTiming(_ message: String) {
@@ -895,6 +931,12 @@ final class RemoteHost: @unchecked Sendable {
         switch frame {
         case .data(let id, let bytes):
             guard peer.openTerminals.contains(id) else { return }
+            // A phone that fell behind gets no more until it catches up, then the screen
+            // afresh: queued output would only make it wait longer.
+            if peer.holdsTerminalBack, peer.heldBack.contains(id) || peer.terminalInFlight >= Self.terminalWindow {
+                peer.heldBack.insert(id)
+                return
+            }
             // A pane's replay, mostly: how long the network takes to carry it.
             guard bytes.count >= 64 * 1024 else {
                 send(.terminal(paneID: id, bytes: bytes), to: peer)

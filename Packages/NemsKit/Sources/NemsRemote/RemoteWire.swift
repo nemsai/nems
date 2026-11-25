@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 
 /// Records on the wire: a `UInt32` big-endian length, then that many bytes. The first
@@ -63,6 +64,14 @@ public enum RemotePacket: Sendable, Equatable {
 
     static let messageKind: UInt8 = 0
     static let terminalKind: UInt8 = 1
+    /// Terminal bytes compressed with LZFSE, for phones that say they read it: the pane,
+    /// the size unpacked (`UInt32` big-endian), then the compressed bytes. An agent's
+    /// redraws shrink five to twenty times, which on a slow network is the wait.
+    static let compressedTerminalKind: UInt8 = 2
+    /// Smaller output isn't worth compressing.
+    static let compressionThreshold = 512
+    /// The most a compressed packet may unpack to (a replay is at most about 4 MB).
+    static let maximumUnpackedSize = 8 * 1024 * 1024
 
     public static func request(_ envelope: RemoteRequestEnvelope) -> RemotePacket {
         .message((try? JSONEncoder.nemsRemote.encode(envelope)) ?? Data())
@@ -82,7 +91,18 @@ public enum RemotePacket: Sendable, Equatable {
         return try JSONDecoder.nemsRemote.decode(RemoteEvent.self, from: json)
     }
 
-    public var encoded: Data {
+    public var encoded: Data { encoded(compressingTerminal: false) }
+
+    /// With `compressingTerminal`, terminal output is sent compressed when that's smaller.
+    public func encoded(compressingTerminal: Bool) -> Data {
+        if compressingTerminal, case .terminal(let paneID, let bytes) = self, bytes.count >= Self.compressionThreshold,
+           bytes.count <= Self.maximumUnpackedSize, let packed = Self.compress(bytes), packed.count < bytes.count {
+            var out = Data([Self.compressedTerminalKind])
+            withUnsafeBytes(of: paneID.uuid) { out.append(contentsOf: $0) }
+            withUnsafeBytes(of: UInt32(bytes.count).bigEndian) { out.append(contentsOf: $0) }
+            out.append(packed)
+            return out
+        }
         switch self {
         case .message(let json):
             var out = Data([Self.messageKind])
@@ -107,9 +127,48 @@ public enum RemotePacket: Sendable, Equatable {
             let id = Array(body.prefix(16))
             let uuid = UUID(uuid: (id[0], id[1], id[2], id[3], id[4], id[5], id[6], id[7], id[8], id[9], id[10], id[11], id[12], id[13], id[14], id[15]))
             self = .terminal(paneID: uuid, bytes: Data(body.dropFirst(16)))
+        case Self.compressedTerminalKind:
+            guard body.count > 20 else { throw RemoteWireError.malformedPacket }
+            let id = Array(body.prefix(16))
+            let uuid = UUID(uuid: (id[0], id[1], id[2], id[3], id[4], id[5], id[6], id[7], id[8], id[9], id[10], id[11], id[12], id[13], id[14], id[15]))
+            let size = body.dropFirst(16).prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            guard size > 0, size <= Self.maximumUnpackedSize, let bytes = Self.decompress(Data(body.dropFirst(20)), size: size) else {
+                throw RemoteWireError.malformedPacket
+            }
+            self = .terminal(paneID: uuid, bytes: bytes)
         default:
             throw RemoteWireError.malformedPacket
         }
+    }
+
+    static func compress(_ data: Data) -> Data? {
+        // LZFSE can grow incompressible input a little; such output goes uncompressed.
+        var out = Data(count: data.count)
+        let written = out.withUnsafeMutableBytes { destination in
+            data.withUnsafeBytes { source in
+                compression_encode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, data.count,
+                                          source.bindMemory(to: UInt8.self).baseAddress!, data.count, nil, COMPRESSION_LZFSE)
+            }
+        }
+        guard written > 0 else { return nil }
+        out.count = written
+        return out
+    }
+
+    /// Exactly `size` bytes, or nil: no more is ever unpacked than the packet says.
+    static func decompress(_ data: Data, size: Int) -> Data? {
+        guard !data.isEmpty else { return nil }
+        // One byte more than expected, to tell "exactly" from "would have been more".
+        var out = Data(count: size + 1)
+        let written = out.withUnsafeMutableBytes { destination in
+            data.withUnsafeBytes { source in
+                compression_decode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, size + 1,
+                                          source.bindMemory(to: UInt8.self).baseAddress!, data.count, nil, COMPRESSION_LZFSE)
+            }
+        }
+        guard written == size else { return nil }
+        out.count = size
+        return out
     }
 }
 
@@ -150,6 +209,12 @@ public struct RemoteClientCore: Sendable {
     private let initiator: RemoteHandshake.Initiator
     private var decoder = RemoteRecord.Decoder()
     private var channel: RemoteSecureChannel?
+    /// The Mac holds terminal output back when this phone falls behind: say what arrived.
+    private var acknowledges: Bool?
+    private var terminalReceived = 0
+    private var terminalAcknowledged = 0
+    /// How often to say so: a fraction of the Mac's window.
+    static let acknowledgeEvery = 32 * 1024
 
     public init(identity: RemoteIdentity, client: RemoteClientInfo, mac: Mac) {
         self.client = client
@@ -189,8 +254,24 @@ public struct RemoteClientCore: Sendable {
             } else if var channel {
                 let plaintext = try channel.open(record)
                 self.channel = channel
-                result.packets.append(try RemotePacket(decoding: plaintext))
+                let packet = try RemotePacket(decoding: plaintext)
+                result.packets.append(packet)
+                switch packet {
+                case .terminal:
+                    terminalReceived += record.count
+                case .message where acknowledges == nil:
+                    // The first event is the welcome: does the Mac hold output back?
+                    if case .welcome(let mac, _)? = try? packet.decodeEvent() {
+                        acknowledges = client.acceptsTerminalFlow && mac.supports(.terminalFlow)
+                    }
+                case .message:
+                    break
+                }
             }
+        }
+        if acknowledges == true, terminalReceived - terminalAcknowledged >= Self.acknowledgeEvery {
+            terminalAcknowledged = terminalReceived
+            result.outgoing.append(try send(.received(bytes: terminalReceived)))
         }
         return result
     }

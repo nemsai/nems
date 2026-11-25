@@ -120,13 +120,17 @@ public struct RemoteFeature: RawRepresentable, Hashable, Codable, Sendable, Cust
     public static let browser = RemoteFeature("browser")
     /// `RemoteBrowserAction.fit` and `.unfit`.
     public static let browserFit = RemoteFeature("browserFit")
+    /// `received`: the phone says how much terminal output reached it, and the Mac sends
+    /// no more than a window ahead (then the screen afresh), so a slow network isn't
+    /// buried under an agent's output.
+    public static let terminalFlow = RemoteFeature("terminalFlow")
 
     /// What every Mac could do before Macs listed their features (protocol version 1).
     public static let baseline: Set<RemoteFeature> = [.terminals, .search, .notes, .code, .tabs, .panes, .keepAwake]
 
     /// What a Mac built from this source offers. Add a feature here once the Mac answers
     /// its requests for real.
-    public static let offeredByThisBuild: Set<RemoteFeature> = baseline.union([.editNotes, .noteImages, .commit, .commitMessage, .feed, .pasteImage, .notificationSettings, .push, .relayAccess, .browser, .browserFit])
+    public static let offeredByThisBuild: Set<RemoteFeature> = baseline.union([.editNotes, .noteImages, .commit, .commitMessage, .feed, .pasteImage, .notificationSettings, .push, .relayAccess, .browser, .browserFit, .terminalFlow])
 }
 
 extension RemoteRequest {
@@ -152,6 +156,7 @@ extension RemoteRequest {
         case .setNotifications: .notificationSettings
         case .registerPushToken: .pushNotifications
         case .browserFrame, .browserAction: .browser
+        case .received: .terminalFlow
         }
     }
 }

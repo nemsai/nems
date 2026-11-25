@@ -15,13 +15,27 @@ public struct RemoteClientInfo: Codable, Sendable, Equatable {
     public var kind: String
     /// "1.0 (12)".
     public var appVersion: String
+    /// What it can read beyond the first release's packets (`acceptedByThisBuild`); nil
+    /// from older phones. Older Macs ignore it.
+    public var accepts: [String]?
 
-    public init(deviceID: UUID, name: String, kind: String, appVersion: String) {
+    /// Terminal output compressed (`RemotePacket.compressedTerminalKind`).
+    public static let compressedTerminal = "compressedTerminal"
+    /// Terminal output held back when the phone falls behind (`RemoteFeature.terminalFlow`):
+    /// it acknowledges what it got, and the screen comes afresh once it catches up.
+    public static let terminalFlow = "terminalFlow"
+    public static let acceptedByThisBuild = [compressedTerminal, terminalFlow]
+
+    public init(deviceID: UUID, name: String, kind: String, appVersion: String, accepts: [String]? = RemoteClientInfo.acceptedByThisBuild) {
         self.deviceID = deviceID
         self.name = name
         self.kind = kind
         self.appVersion = appVersion
+        self.accepts = accepts
     }
+
+    public var acceptsCompressedTerminal: Bool { accepts?.contains(Self.compressedTerminal) == true }
+    public var acceptsTerminalFlow: Bool { accepts?.contains(Self.terminalFlow) == true }
 }
 
 /// A terminal size in cells.
@@ -126,13 +140,16 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
     /// Which alerts this device wants; sent on connecting and when changed. Answered
     /// with `.ok`.
     case setNotifications(RemoteNotificationPreferences)
+    /// How much terminal output has reached this phone since it connected: the sealed
+    /// records' bytes, all panes. Not answered; sent by `RemoteClientCore` itself.
+    case received(bytes: Int)
 
     /// Changes something on the Mac; refused for read-only devices.
     public var needsFullAccess: Bool {
         switch self {
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .searchHistory,
              .note, .noteAsset, .changes, .diff, .listFiles, .readFile, .feed, .registerPushToken,
-             .setNotifications, .relayAccess, .browserFrame:
+             .setNotifications, .relayAccess, .browserFrame, .received:
             false
         case .browserAction, .fitTerminal, .typeText, .pasteImage, .newTab, .closeTab, .splitPane, .closePane, .setKeepAwake,
              .saveNote, .addNoteImage, .commit, .writeCommitMessage, .push:
@@ -157,7 +174,8 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
         // The transcript comes from the agent's log, which the server reads itself: it
         // shows while the app is closed, like the terminal.
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .fitTerminal,
-             .typeText, .pasteImage, .searchHistory, .registerPushToken, .setNotifications, .feed, .relayAccess:
+             .typeText, .pasteImage, .searchHistory, .registerPushToken, .setNotifications, .feed, .relayAccess,
+             .received:
             false
         }
     }

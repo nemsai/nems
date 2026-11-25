@@ -59,9 +59,12 @@ public struct RemoteServerCore: Sendable {
         return result
     }
 
+    /// Terminal output goes compressed: the phone said it reads that.
+    public var compressesTerminal = false
+
     public mutating func seal(_ packet: RemotePacket) throws -> Data {
         guard var channel else { throw RemoteCryptoError.malformedHandshake }
-        let record = try channel.seal(packet.encoded)
+        let record = try channel.seal(packet.encoded(compressingTerminal: compressesTerminal))
         self.channel = channel
         return RemoteRecord.frame(record)
     }
