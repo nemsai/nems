@@ -11,6 +11,7 @@ struct SidebarView: View {
     @State private var isTopDropTargeted = false
     /// The sidebar's height, so the agents panel can't be dragged over every workspace.
     @State private var height: CGFloat = 0
+    @State private var listHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -29,7 +30,16 @@ struct SidebarView: View {
                         emptyHint
                     }
                 }
+                // Fills the list's whole height, so right-clicking below the last
+                // workspace offers to add one; rows keep their own menus.
+                .frame(maxWidth: .infinity, minHeight: listHeight, alignment: .topLeading)
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button("New Workspace") { model.newWorkspace(rename: true) }
+                    Button("New Group") { model.newGroup() }
+                }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             // A slim indicator shows when there are more workspaces than fit.
             .thinScrollIndicator()
             AgentsPanel(maxHeight: max(80, height - 280))

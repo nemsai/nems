@@ -346,7 +346,7 @@ private struct OnScreenReader: NSViewRepresentable {
 }
 
 /// The QR code, the six digits to compare, and how long the code still works.
-private struct PairingCodeView: View {
+struct PairingCodeView: View {
     let invitation: PairingInvitation
     @State private var remote = RemoteAccessController.shared
     /// Rendered once per invitation: rebuilding it on every countdown tick made it flash.

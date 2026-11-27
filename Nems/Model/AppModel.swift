@@ -67,6 +67,8 @@ final class AppModel {
     @ObservationIgnored let registry = TerminalRegistry.shared
     @ObservationIgnored private let store = StateStore()
     @ObservationIgnored weak var undoManager: UndoManager?
+    /// The welcome tour (first launch, or Help › Welcome to Nems).
+    var isShowingWelcome = false
     /// "Closed …  Undo", shown for a few seconds after closing tabs.
     var closedTabsNotice: ClosedTabsNotice?
     /// What `SessionFreezer` stopped in each pane of a closed tab, to resume on reopen.

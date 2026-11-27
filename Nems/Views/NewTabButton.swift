@@ -76,8 +76,8 @@ struct NewTabButton: View {
             .keyboardShortcut("b", modifiers: [.command, .option])
             .disabled(model.selectedTab == nil)
         Divider()
-        Button("New Simulator Tab") { model.openSimulator(asTab: true) }
-        Button("Open Simulator Pane Beside") { model.openSimulator(asTab: false) }
+        Button("New iOS & iPadOS Simulator Tab") { model.openSimulator(asTab: true) }
+        Button("Open iOS & iPadOS Simulator Pane Beside") { model.openSimulator(asTab: false) }
             .disabled(model.selectedTab == nil)
     }
 }

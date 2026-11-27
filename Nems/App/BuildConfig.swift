@@ -11,8 +11,16 @@ nonisolated enum BuildConfig {
     static let relayRegistrationKey = string("NemsRelayRegistrationKey")
     /// Where Nems Pro is sold.
     static let websiteURL = url("NemsWebsiteURL")
-    static var plansURL: URL? { websiteURL?.appending(path: "pricing") }
+    /// The pricing section of the home page (there's no page of its own).
+    static var plansURL: URL? {
+        guard let websiteURL, var components = URLComponents(url: websiteURL, resolvingAgainstBaseURL: false) else { return nil }
+        if components.path.isEmpty { components.path = "/" }
+        components.fragment = "pricing"
+        return components.url
+    }
     static var accountURL: URL? { websiteURL?.appending(path: "dashboard") }
+    /// The account's subscriptions, where a trial is kept going.
+    static var subscriptionsURL: URL? { websiteURL?.appending(path: "dashboard/subscriptions") }
     /// The Aptabase server usage analytics go to, and this app's key there. Both are
     /// needed; without them nothing is sent.
     static let analyticsURL = url("NemsAnalyticsURL")

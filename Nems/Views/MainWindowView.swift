@@ -39,6 +39,12 @@ struct MainWindowView: View {
         .sheet(item: $model.restoreOffer) { offer in
             RestoreSheet(offer: offer)
         }
+        .sheet(isPresented: $model.isShowingWelcome) {
+            WelcomeFlowView()
+        }
+        // The tour at first launch, once nothing else asks for the window.
+        .onAppear { showWelcomeIfNew() }
+        .onChange(of: model.restoreOffer == nil) { showWelcomeIfNew() }
         .alert(renameTitle, isPresented: Binding(
             get: { model.renameRequest != nil },
             set: { if !$0 { model.renameRequest = nil } }
@@ -106,6 +112,12 @@ struct MainWindowView: View {
                             }
                     )
             }
+    }
+
+    private func showWelcomeIfNew() {
+        guard !UserDefaults.standard.bool(forKey: WelcomeFlowView.completedKey),
+              model.restoreOffer == nil, model.settingsTarget == nil, !model.isShowingWelcome else { return }
+        model.isShowingWelcome = true
     }
 
     private var renameTitle: String {

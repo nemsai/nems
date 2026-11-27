@@ -11,6 +11,10 @@ struct NemsCommands: Commands {
             }
         }
 
+        CommandGroup(before: .help) {
+            Button("Welcome to Nems") { model.isShowingWelcome = true }
+        }
+
         CommandGroup(after: .appSettings) {
             Toggle("Do Not Disturb", isOn: Binding(
                 get: { AppPreferences.shared.doNotDisturb },
@@ -32,7 +36,7 @@ struct NemsCommands: Commands {
             Button("New Group") { model.newGroup() }
             Button("New Browser Tab") { model.openBrowserTab(url: nil) }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
-            Button("New Simulator Tab") { model.openSimulator(asTab: true) }
+            Button("New iOS & iPadOS Simulator Tab") { model.openSimulator(asTab: true) }
             Divider()
             Button("Reopen Closed Tab") { model.reopenClosedTab() }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
@@ -75,7 +79,7 @@ struct NemsCommands: Commands {
             Button("Open Browser Pane") { model.openBrowserPane(url: nil) }
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(model.selectedTab == nil)
-            Button("Open Simulator Pane") { model.openSimulator(asTab: false) }
+            Button("Open iOS & iPadOS Simulator Pane") { model.openSimulator(asTab: false) }
                 .disabled(model.selectedTab == nil)
             Button("Reload Page") { model.focusedBrowser?.reload() }
                 .keyboardShortcut("r")

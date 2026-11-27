@@ -99,10 +99,10 @@ struct PlanCard: View {
             HStack(spacing: 12) {
                 Button("Keep Pro after the trial") {
                     Analytics.track("upgrade_clicked", ["from": "trial"])
-                    BuildConfig.plansURL.map { openURL($0) }
+                    BuildConfig.subscriptionsURL.map { openURL($0) }
                 }
                     .buttonStyle(.borderedProminent)
-                    .disabled(BuildConfig.plansURL == nil)
+                    .disabled(BuildConfig.subscriptionsURL == nil)
                 websiteLink("Manage on \(Self.websiteName)", url: BuildConfig.accountURL)
             }
             note("If you don't subscribe, paired devices keep working on this network. Only access from anywhere stops.")
