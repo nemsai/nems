@@ -606,39 +606,49 @@ private struct WelcomeProStep: View {
                 title: account.coversThisMac ? "You're all set with Nems Pro" : "Take Nems with you",
                 subtitle: "On your own network the iPhone and iPad app is free. Nems Pro lets it reach this Mac from anywhere else."
             )
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                feature("antenna.radiowaves.left.and.right", "Any network", "Mobile data, the office, a café, the train.")
-                feature("bell.badge", "Alerts when the app is closed", "Know the moment an agent needs you.")
-                feature("platter.filled.top.iphone", "Live Activity", "Your agents on the lock screen.")
-                feature("laptopcomputer", "Several Macs", "Every Mac on one account.")
+            // One card, one feature per row.
+            VStack(spacing: 0) {
+                ForEach(Array(Self.features.enumerated()), id: \.offset) { index, item in
+                    if index > 0 {
+                        Theme.hairline.frame(height: 1).padding(.leading, 58)
+                    }
+                    feature(item.symbol, item.title, item.detail)
+                }
             }
+            .background(Theme.paneBackground, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.border))
             WelcomeProBanner()
-                .padding(.top, 18)
+                .padding(.top, 16)
         }
     }
 
+    private static let features: [(symbol: String, title: String, detail: String)] = [
+        ("antenna.radiowaves.left.and.right", "Any network", "Mobile data, the office, a café, the train."),
+        ("bell.badge", "Alerts anytime", "Even with the app closed on your phone."),
+        ("platter.filled.top.iphone", "Live Activity", "Your agents on the lock screen."),
+        ("laptopcomputer", "Several Macs", "Every Mac on one account."),
+    ]
+
     private func feature(_ symbol: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 14))
+                .font(.system(size: 13))
                 .foregroundStyle(Theme.accent)
-                .frame(width: 32, height: 32)
-                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 2) {
+                .frame(width: 30, height: 30)
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 7))
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            .lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 70, alignment: .topLeading)
-        .background(Theme.paneBackground, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.border))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 }
 

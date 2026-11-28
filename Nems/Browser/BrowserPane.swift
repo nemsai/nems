@@ -631,6 +631,21 @@ final class BrowserRegistry {
     /// Deletes a removed workspace's cookies and storage.
     static func removeData(for workspaceID: UUID) {
         dataStores[workspaceID] = nil
-        WKWebsiteDataStore.remove(forIdentifier: workspaceID) { _ in }
+        // WebKit crashes removing a data store before it set itself up in this run (no
+        // browser opened since launch); making one first does that.
+        _ = WKWebsiteDataStore(forIdentifier: workspaceID)
+        removeData(workspaceID, attempt: 1)
+    }
+
+    /// The workspace's pages close a moment after it's removed; until then WebKit says the
+    /// data is in use, so it tries again a few times.
+    private static func removeData(_ workspaceID: UUID, attempt: Int) {
+        WKWebsiteDataStore.remove(forIdentifier: workspaceID) { error in
+            guard error != nil, attempt < 5 else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                removeData(workspaceID, attempt: attempt + 1)
+            }
+        }
     }
 }

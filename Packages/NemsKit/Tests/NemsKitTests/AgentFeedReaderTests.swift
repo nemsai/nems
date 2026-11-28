@@ -72,6 +72,35 @@ struct AgentFeedReaderTests {
         ])
     }
 
+    /// Typed while Claude Code works: logged as a queued command, not a user message.
+    @Test func claudeMessagesTypedWhileWorking() {
+        func queued(_ uuid: String, _ prompt: Any, origin: String?, mode: String = "prompt", at time: String) -> [String: Any] {
+            var attachment: [String: Any] = ["type": "queued_command", "commandMode": mode, "prompt": prompt]
+            if let origin { attachment["origin"] = ["kind": origin] }
+            return ["type": "attachment", "uuid": uuid, "timestamp": time, "attachment": attachment]
+        }
+        let log = lines([
+            ["type": "user", "uuid": "u1", "timestamp": "2026-11-27T10:00:00Z", "message": ["role": "user", "content": "Fix the build"]],
+            queued("q1", "Also update the README", origin: "human", at: "2026-11-27T10:01:00Z"),
+            queued("q2", [["type": "text", "text": "And this screenshot"], ["type": "image", "source": [:]]], origin: "human", at: "2026-11-27T10:02:00Z"),
+            queued("q3", "<task-notification>done</task-notification>", origin: "task-notification", mode: "task-notification", at: "2026-11-27T10:03:00Z"),
+            queued("q4", "from another agent", origin: "peer", at: "2026-11-27T10:04:00Z"),
+            queued("q5", "Older Claude without an origin", origin: nil, at: "2026-11-27T10:05:00Z"),
+            // The same message logged again as a turn of its own, just after: shown once.
+            ["type": "user", "uuid": "u2", "timestamp": "2026-11-27T10:05:20Z", "message": ["role": "user", "content": "Older Claude without an origin"]],
+            // Sent again much later: a message of its own.
+            ["type": "user", "uuid": "u3", "timestamp": "2026-11-27T10:30:00Z", "message": ["role": "user", "content": "Also update the README"]],
+        ])
+        let items = AgentFeedReader.feed(fromLines: log, agent: "claude", directory: nil).map(\.content)
+        #expect(items == [
+            .userMessage("Fix the build"),
+            .userMessage("Also update the README"),
+            .userMessage("And this screenshot"),
+            .userMessage("Older Claude without an origin"),
+            .userMessage("Also update the README"),
+        ])
+    }
+
     @Test func codexMessagesCommandsAndPatches() {
         let log = lines([
             ["type": "session_meta", "payload": ["cwd": "/repo"]],

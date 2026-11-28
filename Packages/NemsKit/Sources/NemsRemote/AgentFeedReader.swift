@@ -44,7 +44,25 @@ public enum AgentFeedReader {
         var items: [RemoteFeedItem] = []
         var toolItems: [String: Int] = [:]
         var toolNames: [String: String] = [:]
+        /// The last message typed while the agent was busy, in case it's logged again.
+        var lastQueued: (text: String, at: Date)?
+        /// A message logged as typed, unless it's the queued one again just after.
+        func appendUserMessage(_ text: String, id: String, at: Date) {
+            if let queued = lastQueued, queued.text == text, abs(at.timeIntervalSince(queued.at)) < 60 {
+                lastQueued = nil
+                return
+            }
+            items.append(RemoteFeedItem(id: id, at: at, content: .userMessage(text)))
+        }
         for record in records {
+            // Typed while the agent was working: logged as an attachment it took in
+            // mid-turn, not as a message of its own.
+            if record["type"] as? String == "attachment", let text = claudeQueuedMessage(record) {
+                let at = date(record["timestamp"])
+                items.append(RemoteFeedItem(id: record["uuid"] as? String ?? UUID().uuidString, at: at, content: .userMessage(text)))
+                lastQueued = (text, at)
+                continue
+            }
             guard let type = record["type"] as? String, type == "user" || type == "assistant",
                   record["isSidechain"] as? Bool != true, record["isMeta"] as? Bool != true,
                   let message = record["message"] as? [String: Any] else { continue }
@@ -52,7 +70,7 @@ public enum AgentFeedReader {
             let uuid = record["uuid"] as? String ?? UUID().uuidString
             if let text = message["content"] as? String {
                 if type == "user", let text = userText(text) {
-                    items.append(RemoteFeedItem(id: uuid, at: at, content: .userMessage(text)))
+                    appendUserMessage(text, id: uuid, at: at)
                 }
                 continue
             }
@@ -65,7 +83,7 @@ public enum AgentFeedReader {
                     if type == "assistant" {
                         items.append(RemoteFeedItem(id: id, at: at, content: .agentMessage(clip(text, 6000))))
                     } else if let text = userText(text) {
-                        items.append(RemoteFeedItem(id: id, at: at, content: .userMessage(text)))
+                        appendUserMessage(text, id: id, at: at)
                     }
                 case "tool_use" where type == "assistant":
                     let name = block["name"] as? String ?? "Tool"
@@ -178,6 +196,28 @@ public enum AgentFeedReader {
 
     /// What the user typed; nil for what Claude Code adds to the conversation itself
     /// (reminders, command output). A slash command shows as typed.
+    /// A message the person typed while Claude Code was working: an attachment of type
+    /// `queued_command` in prompt mode. Not the ones from background tasks or other
+    /// agents, which aren't the person's words.
+    static func claudeQueuedMessage(_ record: [String: Any]) -> String? {
+        guard record["isSidechain"] as? Bool != true,
+              let attachment = record["attachment"] as? [String: Any],
+              attachment["type"] as? String == "queued_command",
+              attachment["commandMode"] as? String == "prompt",
+              attachment["isMeta"] as? Bool != true else { return nil }
+        let origin = (attachment["origin"] as? [String: Any])?["kind"] as? String
+        guard origin == nil || origin == "human" else { return nil }
+        let text: String
+        if let prompt = attachment["prompt"] as? String {
+            text = prompt
+        } else if let blocks = attachment["prompt"] as? [[String: Any]] {
+            text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+        } else {
+            return nil
+        }
+        return userText(text)
+    }
+
     static func userText(_ text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let range = text.range(of: #"<command-name>([^<]*)</command-name>"#, options: .regularExpression) {
