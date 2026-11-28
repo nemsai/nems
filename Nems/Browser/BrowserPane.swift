@@ -104,18 +104,7 @@ final class BrowserPane {
     /// Freezes the page under a layer for marks (`BrowserAnnotation`).
     func startAnnotating() async {
         guard annotation == nil, canAnnotate, let host = webView.superview, webView.bounds.width > 1 else { return }
-        let image: NSImage
-        // Frosted elements come out see-through in a snapshot: solid for that moment.
-        let flattened = (try? await webView.callAsyncJavaScript(BrowserScripts.flattenBackdrops, arguments: [:], in: nil, contentWorld: .defaultClient)) as? Int ?? 0
-        do {
-            image = try await webView.takeSnapshot(configuration: WKSnapshotConfiguration())
-        } catch {
-            if flattened > 0 { _ = try? await webView.callAsyncJavaScript(BrowserScripts.restoreBackdrops, arguments: [:], in: nil, contentWorld: .defaultClient) }
-            return
-        }
-        if flattened > 0 {
-            _ = try? await webView.callAsyncJavaScript(BrowserScripts.restoreBackdrops, arguments: [:], in: nil, contentWorld: .defaultClient)
-        }
+        guard let image = await snapshotWithSolidBackdrops() else { return }
         // The page's place in its host, from the top left like SwiftUI: the whole host,
         // or a phone's size centred at the top.
         let frame = webView.frame
@@ -131,6 +120,59 @@ final class BrowserPane {
         }
         self.annotation = annotation
         annotation.onInteract?()
+    }
+
+    /// The page as shown, with frosted elements solid (`BrowserScripts.findBackdrops`):
+    /// a first snapshot gives the colour each one shows, the second has them painted it.
+    private func snapshotWithSolidBackdrops() async -> NSImage? {
+        let found = (try? await webView.callAsyncJavaScript(BrowserScripts.findBackdrops, arguments: [:], in: nil, contentWorld: .defaultClient)) as? [String: Any]
+        let rects = (found?["rects"] as? [[Double]]) ?? []
+        guard !rects.isEmpty else { return try? await webView.takeSnapshot(configuration: WKSnapshotConfiguration()) }
+        guard let first = try? await webView.takeSnapshot(configuration: WKSnapshotConfiguration()) else { return nil }
+        let colors = Self.backdropColors(in: first, rects: rects, cssWidth: found?["width"] as? Double ?? 0)
+        let flattened = (try? await webView.callAsyncJavaScript(
+            BrowserScripts.flattenBackdrops,
+            arguments: ["colors": colors.map { $0 ?? NSNull() as Any }],
+            in: nil, contentWorld: .defaultClient
+        )) as? Int ?? 0
+        let image = try? await webView.takeSnapshot(configuration: WKSnapshotConfiguration())
+        if flattened > 0 {
+            _ = try? await webView.callAsyncJavaScript(BrowserScripts.restoreBackdrops, arguments: [:], in: nil, contentWorld: .defaultClient)
+        }
+        return image
+    }
+
+    /// The colour most of each rect shows in `image`, as CSS `rgb()`: per channel, the
+    /// median of a grid of pixels, so text and icons on the element don't tint it. Rects
+    /// are in CSS pixels from the viewport's top left; nil for one off screen.
+    nonisolated static func backdropColors(in image: NSImage, rects: [[Double]], cssWidth: Double) -> [String?] {
+        guard cssWidth > 0, let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return rects.map { _ in nil } }
+        let scale = Double(picture.width) / cssWidth
+        let bounds = CGRect(x: 0, y: 0, width: picture.width, height: picture.height)
+        return rects.map { rect in
+            guard rect.count == 4 else { return nil }
+            let box = CGRect(x: rect[0] * scale, y: rect[1] * scale, width: rect[2] * scale, height: rect[3] * scale)
+                .integral.intersection(bounds)
+            guard !box.isNull, box.width >= 1, box.height >= 1, let crop = picture.cropping(to: box) else { return nil }
+            let width = min(Int(box.width), 48), height = min(Int(box.height), 48)
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: width * 4, space: space,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                // Nearest pixels, not an average: the median then ignores the text.
+                context.interpolationQuality = .none
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            guard drawn else { return nil }
+            let median = { (channel: Int) -> UInt8 in
+                let values = stride(from: channel, to: pixels.count, by: 4).map { pixels[$0] }.sorted()
+                return values[values.count / 2]
+            }
+            return "rgb(\(median(0)), \(median(1)), \(median(2)))"
+        }
     }
 
     func stopAnnotating() {

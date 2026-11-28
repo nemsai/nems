@@ -4,11 +4,30 @@ import Foundation
 enum BrowserScripts {
     /// Before a snapshot: WebKit's snapshots don't draw `backdrop-filter` (macOS's
     /// compositor blurs, not the page), so a frosted header would come out see-through,
-    /// with the page behind it sharp. Each such element gets a solid background instead:
-    /// its own colour over the page's, about what the blur looks like, set without a
-    /// transition (a header that fades its background would still be see-through in the
-    /// snapshot, taken right away). Undone by
-    /// `restoreBackdrops`. Runs in its own content world; the page's scripts don't see it.
+    /// with the page behind it sharp. This finds those elements and returns where they
+    /// are on screen, so a first snapshot can tell what colour each one shows
+    /// (`BrowserPane.backdropColors`). Runs in its own content world; the page's scripts
+    /// don't see it.
+    static let findBackdrops = #"""
+    const found = [];
+    const rects = [];
+    for (const element of document.querySelectorAll('*')) {
+      const style = getComputedStyle(element);
+      const filter = style.backdropFilter || style.webkitBackdropFilter;
+      if (!filter || filter === 'none') continue;
+      const rect = element.getBoundingClientRect();
+      found.push(element);
+      rects.push([rect.left, rect.top, rect.width, rect.height]);
+    }
+    window.__nemsBackdrops = found;
+    return { width: window.innerWidth, rects };
+    """#
+
+    /// Gives each element `findBackdrops` found a solid background: `colors[i]`, the
+    /// colour it shows on screen, about what the blur looks like. Without one (off
+    /// screen), its own colour over the page's. Set without a transition (a header that
+    /// fades its background would still be see-through in the snapshot, taken right
+    /// away). Undone by `restoreBackdrops`.
     static let flattenBackdrops = #"""
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
@@ -32,14 +51,14 @@ enum BrowserScripts {
     };
     const saved = [];
     const keep = (element, property) => [property, element.style.getPropertyValue(property), element.style.getPropertyPriority(property)];
-    for (const element of document.querySelectorAll('*')) {
-      const style = getComputedStyle(element);
-      const filter = style.backdropFilter || style.webkitBackdropFilter;
-      if (!filter || filter === 'none') continue;
+    (window.__nemsBackdrops || []).forEach((element, index) => {
+      if (!element.isConnected) return;
+      const color = (colors && colors[index]) || blended(getComputedStyle(element).backgroundColor);
       saved.push([element, keep(element, 'background-color'), keep(element, 'transition')]);
       element.style.setProperty('transition', 'none', 'important');
-      element.style.setProperty('background-color', blended(style.backgroundColor), 'important');
-    }
+      element.style.setProperty('background-color', color, 'important');
+    });
+    delete window.__nemsBackdrops;
     // Applied now, not at the next style update.
     for (const [element] of saved) getComputedStyle(element).backgroundColor;
     window.__nemsFlattenedBackdrops = saved;
