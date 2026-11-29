@@ -64,6 +64,11 @@ final class AppPreferences {
     /// After the sessions were rebuilt (a reboot, or all sessions stopped), coding agents
     /// come back with their resume command on their own; only other long-running commands
     /// are asked about.
+    /// Holding ⌘ shows each tab's ⌘1–⌘9 (`ShortcutHints`).
+    var showsShortcutHints: Bool {
+        didSet { defaults.set(showsShortcutHints, forKey: Keys.shortcutHints) }
+    }
+
     var resumesAgentsAutomatically: Bool {
         didSet { defaults.set(resumesAgentsAutomatically, forKey: Keys.resumeAgents) }
     }
@@ -114,6 +119,7 @@ final class AppPreferences {
         static let historyDownArrow = "history.downArrow"
         static let searchRetention = "search.retentionDays"
         static let resumeAgents = "restore.resumeAgents"
+        static let shortcutHints = "keyboard.shortcutHints"
     }
 
     private init() {
@@ -131,6 +137,7 @@ final class AppPreferences {
             Keys.historyDownArrow: true,
             Keys.searchRetention: 90,
             Keys.resumeAgents: true,
+            Keys.shortcutHints: true,
         ])
         notificationsEnabled = defaults.bool(forKey: Keys.notifications)
         doNotDisturb = defaults.bool(forKey: Keys.doNotDisturb)
@@ -149,6 +156,7 @@ final class AppPreferences {
         opensHistoryWithDownArrow = defaults.bool(forKey: Keys.historyDownArrow)
         searchRetentionDays = defaults.integer(forKey: Keys.searchRetention)
         resumesAgentsAutomatically = defaults.bool(forKey: Keys.resumeAgents)
+        showsShortcutHints = defaults.bool(forKey: Keys.shortcutHints)
         historySearchPlacement = defaults.string(forKey: Keys.historySearchPlacement)
             .flatMap(HistorySearchPlacement.init(rawValue:)) ?? .top
     }

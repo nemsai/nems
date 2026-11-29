@@ -204,6 +204,13 @@ struct WorkspaceRow: View {
 
     private var isSelected: Bool { model.selectedWorkspace?.id == workspace.id }
 
+    /// ⌥⌘1–⌥⌘9, shown while ⌘ is held (`ShortcutHints`).
+    private var shortcutNumber: Int? {
+        guard ShortcutHints.shared.isShowing,
+              let index = model.sidebarWorkspaces.prefix(9).firstIndex(where: { $0.id == workspace.id }) else { return nil }
+        return index + 1
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Text(workspace.initial)
@@ -257,6 +264,14 @@ struct WorkspaceRow: View {
         // Compact density (Settings → Appearance) fits more workspaces.
         .padding(.horizontal, 8)
         .padding(.vertical, Theme.isCompact ? 4 : 8)
+        // Over the row's right end (its agents and mute marks), so nothing shifts.
+        .overlay(alignment: .trailing) {
+            if let shortcutNumber {
+                ShortcutBadge(text: "⌥⌘\(shortcutNumber)")
+                    .padding(.trailing, 6)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: shortcutNumber)
         .background(background, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             if isDropTargeted {

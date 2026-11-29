@@ -133,6 +133,7 @@ final class AppModel {
         KeepAwakeController.shared.start()
         startRunningCommandHeartbeat()
         startMouseNavigation()
+        ShortcutHints.shared.start()
         DevServerMonitor.shared.start()
         CodeChangeCounter.shared.start()
         #if DEBUG
@@ -1499,6 +1500,30 @@ final class AppModel {
     func selectWorkspace(_ id: UUID) {
         state.selectedWorkspaceID = id
         focusSelectedPaneSoon()
+    }
+
+    /// The workspaces the sidebar shows, in its order: ungrouped ones, then each open
+    /// group's. ⌥⌘1–⌥⌘9 reach the first nine, the numbers shown while ⌘ is held.
+    var sidebarWorkspaces: [Workspace] {
+        workspaces(in: nil) + state.groups.filter { !$0.isCollapsed }.flatMap { workspaces(in: $0.id) }
+    }
+
+    func selectWorkspace(at index: Int) {
+        let shown = sidebarWorkspaces
+        guard shown.indices.contains(index) else { return }
+        selectWorkspace(shown[index].id)
+    }
+
+    /// Goes up or down the sidebar, wrapping around.
+    func selectAdjacentWorkspace(_ offset: Int) {
+        let shown = sidebarWorkspaces
+        guard !shown.isEmpty else { return }
+        guard let index = shown.firstIndex(where: { $0.id == selectedWorkspace?.id }) else {
+            selectWorkspace(shown[0].id)
+            return
+        }
+        guard shown.count > 1 else { return }
+        selectWorkspace(shown[(index + offset + shown.count) % shown.count].id)
     }
 
     func renameWorkspace(_ id: UUID, to name: String) {

@@ -175,10 +175,12 @@ struct TabBarView: View {
                     HStack(spacing: 6) {
                         ForEach(workspace.tabs) { tab in
                             let isDragged = drag?.id == tab.id
+                            let index = workspace.tabs.firstIndex { $0.id == tab.id } ?? 9
                             TabChip(
                                 tab: tab,
                                 workspace: workspace,
                                 isSelected: tab.id == model.selectedTab?.id,
+                                shortcutNumber: index < 9 ? index + 1 : nil,
                                 renamingTabID: $renamingTabID,
                                 isDragged: isDragged,
                                 onDrag: { dragChanged(tab, $0) },
@@ -265,6 +267,8 @@ private struct TabChip: View {
     let tab: TerminalTab
     let workspace: Workspace
     let isSelected: Bool
+    /// ⌘1–⌘9 reach the first nine tabs: shown while ⌘ is held (`ShortcutHints`).
+    var shortcutNumber: Int?
     @Binding var renamingTabID: UUID?
     var isDragged = false
     var onDrag: (DragGesture.Value) -> Void = { _ in }
@@ -273,6 +277,8 @@ private struct TabChip: View {
     @State private var isDropTargeted = false
     @State private var draftTitle = ""
     @FocusState private var isEditing: Bool
+
+    private var showsShortcut: Bool { shortcutNumber != nil && ShortcutHints.shared.isShowing }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -343,7 +349,7 @@ private struct TabChip: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .opacity(isSelected || isHovered ? 1 : 0)
+                .opacity((isSelected || isHovered) && !showsShortcut ? 1 : 0)
                 .help("Close tab")
                 .accessibilityLabel("Close tab")
             }
@@ -351,6 +357,14 @@ private struct TabChip: View {
         .padding(.leading, 12)
         .padding(.trailing, tab.isPinned ? 12 : 6)
         .frame(height: 32)
+        // Over the close button's place, so the tabs don't shift.
+        .overlay(alignment: .trailing) {
+            if showsShortcut, let shortcutNumber {
+                ShortcutBadge(text: "⌘\(shortcutNumber)")
+                    .padding(.trailing, 4)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: showsShortcut)
         .background(isSelected ? Theme.paneBackground : (isHovered ? Theme.hoverRow : .clear), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)

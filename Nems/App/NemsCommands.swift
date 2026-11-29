@@ -151,6 +151,21 @@ struct NemsCommands: Commands {
             }
             .disabled(model.selectedTab == nil)
         }
+
+        CommandMenu("Workspace") {
+            Button("Previous Workspace") { model.selectAdjacentWorkspace(-1) }
+                .keyboardShortcut("[", modifiers: [.command, .option])
+            Button("Next Workspace") { model.selectAdjacentWorkspace(1) }
+                .keyboardShortcut("]", modifiers: [.command, .option])
+            Divider()
+            // In the sidebar's order, as numbered while ⌘ is held.
+            ForEach(Array(model.sidebarWorkspaces.prefix(9).enumerated()), id: \.element.id) { index, workspace in
+                Button(workspace.name) { model.selectWorkspace(at: index) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
+            }
+            Divider()
+            Button("New Workspace") { model.newWorkspace(rename: true) }
+        }
     }
 }
 

@@ -96,6 +96,13 @@ struct GeneralSettingsView: View {
 
             RestoreSettingsSection()
 
+            Section("Keyboard") {
+                Toggle("Show shortcuts while holding ⌘", isOn: $preferences.showsShortcutHints)
+                Text("Tabs show ⌘1 to ⌘9 and workspaces ⌥⌘1 to ⌥⌘9 until you let go. ⌥⌘[ and ⌥⌘] go to the previous and next workspace.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Menu bar and Dock") {
                 Toggle("Show Nems in the menu bar", isOn: $preferences.showsMenuBarItem)
                 Toggle("Show the “needs you” count on the Dock icon", isOn: $preferences.showsDockBadge)
