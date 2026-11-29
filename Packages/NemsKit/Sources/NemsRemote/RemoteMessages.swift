@@ -97,6 +97,9 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
     case readFile(paneID: UUID, path: String)
     /// The readable feed of a pane running an agent.
     case feed(paneID: UUID)
+    /// The same feed, as changes from what this device has (`RemoteFeature.feedChanges`):
+    /// answered with `.feedChanges`, or `.feed` when what it has doesn't line up.
+    case feedChanges(paneID: UUID, known: RemoteFeedKnown)
 
     case newTab(workspaceID: UUID, command: String?)
     case closeTab(tabID: UUID)
@@ -148,7 +151,7 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
     public var needsFullAccess: Bool {
         switch self {
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .searchHistory,
-             .note, .noteAsset, .changes, .diff, .listFiles, .readFile, .feed, .registerPushToken,
+             .note, .noteAsset, .changes, .diff, .listFiles, .readFile, .feed, .feedChanges, .registerPushToken,
              .setNotifications, .relayAccess, .browserFrame, .received:
             false
         case .browserAction, .fitTerminal, .typeText, .pasteImage, .newTab, .closeTab, .splitPane, .closePane, .setKeepAwake,
@@ -174,7 +177,7 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
         // The transcript comes from the agent's log, which the server reads itself: it
         // shows while the app is closed, like the terminal.
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .fitTerminal,
-             .typeText, .pasteImage, .searchHistory, .registerPushToken, .setNotifications, .feed, .relayAccess,
+             .typeText, .pasteImage, .searchHistory, .registerPushToken, .setNotifications, .feed, .feedChanges, .relayAccess,
              .received:
             false
         }
@@ -195,6 +198,7 @@ public enum RemoteResponse: Codable, Sendable, Equatable {
     case files([RemoteFileEntry])
     case file(RemoteFileContent)
     case feed([RemoteFeedItem])
+    case feedChanges(RemoteFeedDelta)
     case tabOpened(tabID: UUID, paneID: UUID)
     /// The note changed on the Mac since the phone loaded it: the Mac's version, unsaved
     /// over.

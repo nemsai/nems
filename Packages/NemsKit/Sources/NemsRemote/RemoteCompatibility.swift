@@ -124,13 +124,15 @@ public struct RemoteFeature: RawRepresentable, Hashable, Codable, Sendable, Cust
     /// no more than a window ahead (then the screen afresh), so a slow network isn't
     /// buried under an agent's output.
     public static let terminalFlow = RemoteFeature("terminalFlow")
+    /// `feedChanges`: a pane's feed as changes from what the phone has, not all of it.
+    public static let feedChanges = RemoteFeature("feedChanges")
 
     /// What every Mac could do before Macs listed their features (protocol version 1).
     public static let baseline: Set<RemoteFeature> = [.terminals, .search, .notes, .code, .tabs, .panes, .keepAwake]
 
     /// What a Mac built from this source offers. Add a feature here once the Mac answers
     /// its requests for real.
-    public static let offeredByThisBuild: Set<RemoteFeature> = baseline.union([.editNotes, .noteImages, .commit, .commitMessage, .feed, .pasteImage, .notificationSettings, .push, .relayAccess, .browser, .browserFit, .terminalFlow])
+    public static let offeredByThisBuild: Set<RemoteFeature> = baseline.union([.editNotes, .noteImages, .commit, .commitMessage, .feed, .pasteImage, .notificationSettings, .push, .relayAccess, .browser, .browserFit, .terminalFlow, .feedChanges])
 }
 
 extension RemoteRequest {
@@ -143,6 +145,7 @@ extension RemoteRequest {
         case .note, .noteAsset: .notes
         case .changes, .diff, .listFiles, .readFile: .code
         case .feed: .feed
+        case .feedChanges: .feedChanges
         case .newTab, .closeTab: .tabs
         case .splitPane, .closePane: .panes
         case .setKeepAwake: .keepAwake

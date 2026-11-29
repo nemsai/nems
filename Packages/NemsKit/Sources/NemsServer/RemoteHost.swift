@@ -641,43 +641,10 @@ final class RemoteHost: @unchecked Sendable {
             log(device, "Sent “\(text.prefix(60))” to \(describePane(id))")
 
         case .feed(let id):
-            guard let session = server.sessions[id] else {
-                respond(envelope.id, .failure("This pane isn't running on the computer."), to: peer)
-                return
-            }
-            guard let agent = session.detectedAgent
-                    ?? session.remoteAgent.flatMap({ AgentCatalog.canonicalID($0.app ?? $0.agent) }) else {
-                respond(envelope.id, .unavailable("No agent is running in this pane."), to: peer)
-                return
-            }
-            guard agent == "claude" || agent == "codex" || agent == "grok" else {
-                respond(envelope.id, .unavailable("The transcript works with Claude Code, Codex and Grok for now. Use Terminal to see this agent."), to: peer)
-                return
-            }
-            let directory = session.currentDirectory ?? session.pendingCommand?.directory ?? session.spec.workingDirectory
-            let startedAt = session.pendingCommand?.startedAt ?? session.startedAt
-            let transcript = session.agentTranscript
-            let route = Self.route(of: peer)
-            // Reading the log is off the server queue; the answer is sealed back on it.
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let started = DispatchTime.now()
-                // The log the agent's hooks named, else the newest in its folder.
-                let named = transcript.map { URL(filePath: $0) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-                let file = named ?? AgentSessionLog.file(agent: agent, directory: directory, startedAt: startedAt, seenAt: Date())
-                let items = file.map { AgentFeedReader.feed(fromFileAt: $0, agent: agent, directory: directory) } ?? []
-                let read = Self.milliseconds(since: started)
-                let logSize = file.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
-                self?.queue.async { [weak self] in
-                    guard let self, !peer.isClosed else { return }
-                    let answering = DispatchTime.now()
-                    self.respond(envelope.id, .feed(items), to: peer) { bytes in
-                        // Only the slow ones, or the log fills up every two seconds.
-                        let sending = Self.milliseconds(since: answering)
-                        guard read + sending >= 250 else { return }
-                        Self.logTiming("transcript \(route): read \(Self.kilobytes(logSize)) of log in \(read) ms, sent \(items.count) items (\(Self.kilobytes(bytes))) in \(sending) ms")
-                    }
-                }
-            }
+            answerFeed(envelope, pane: id, known: nil, to: peer)
+
+        case .feedChanges(let id, let known):
+            answerFeed(envelope, pane: id, known: known, to: peer)
 
         case .relayAccess:
             guard let config = store.config.relay, let hostID = config.hostID, relay.isConnected else {
@@ -738,6 +705,57 @@ final class RemoteHost: @unchecked Sendable {
         default:
             respond(envelope.id, .failure("Unknown request."), to: peer)
         }
+    }
+
+    /// A pane's feed, read from its agent's log: all of it, or the changes from what the
+    /// device has (`known`) when they line up.
+    private func answerFeed(_ envelope: RemoteRequestEnvelope, pane id: UUID, known: RemoteFeedKnown?, to peer: Peer) {
+        guard let session = server.sessions[id] else {
+            respond(envelope.id, .failure("This pane isn't running on the computer."), to: peer)
+            return
+        }
+        guard let agent = session.detectedAgent
+                ?? session.remoteAgent.flatMap({ AgentCatalog.canonicalID($0.app ?? $0.agent) }) else {
+            respond(envelope.id, .unavailable("No agent is running in this pane."), to: peer)
+            return
+        }
+        guard agent == "claude" || agent == "codex" || agent == "grok" else {
+            respond(envelope.id, .unavailable("The transcript works with Claude Code, Codex and Grok for now. Use Terminal to see this agent."), to: peer)
+            return
+        }
+        let directory = session.currentDirectory ?? session.pendingCommand?.directory ?? session.spec.workingDirectory
+        let startedAt = session.pendingCommand?.startedAt ?? session.startedAt
+        let transcript = session.agentTranscript
+        let route = Self.route(of: peer)
+        // Reading the log is off the server queue; the answer is sealed back on it.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let started = DispatchTime.now()
+            // The log the agent's hooks named, else the newest in its folder.
+            let named = transcript.map { URL(filePath: $0) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+            let file = named ?? AgentSessionLog.file(agent: agent, directory: directory, startedAt: startedAt, seenAt: Date())
+            let items = file.map { AgentFeedReader.feed(fromFileAt: $0, agent: agent, directory: directory) } ?? []
+            let read = Self.milliseconds(since: started)
+            let logSize = file.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
+            self?.queue.async { [weak self] in
+                guard let self, !peer.isClosed else { return }
+                let answering = DispatchTime.now()
+                // Only what changed, when it carries on from what the device has.
+                let answer: RemoteResponse = known.flatMap { RemoteFeedDelta.make(fresh: items, known: $0) }.map { .feedChanges($0) } ?? .feed(items)
+                self.respond(envelope.id, answer, to: peer) { bytes in
+                    // Only the slow ones, or the log fills up every two seconds.
+                    let sending = Self.milliseconds(since: answering)
+                    guard read + sending >= 250 else { return }
+                    Self.logTiming("transcript \(route): read \(Self.kilobytes(logSize)) of log in \(read) ms, sent \(Self.describe(answer, of: items.count)) (\(Self.kilobytes(bytes))) in \(sending) ms")
+                }
+            }
+        }
+    }
+
+    private static func describe(_ answer: RemoteResponse, of count: Int) -> String {
+        if case .feedChanges(let delta) = answer {
+            return "\(delta.appended.count) new and \(delta.updated.count) changed of \(count) items"
+        }
+        return "\(count) items"
     }
 
     /// The device as stored now (its access may have changed since it connected).
