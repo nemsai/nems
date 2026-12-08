@@ -71,6 +71,10 @@ final class PaneTerminal {
     var searchTotal: Int?
     var searchSelected: Int?
 
+    /// Where the viewport is in the scrollback, for the scroll bar. Its own object, so
+    /// output that moves it redraws only the bar.
+    @ObservationIgnored let scroll = TerminalScrollState()
+
     @ObservationIgnored var viewport: (columns: UInt16, rows: UInt16)?
     /// When the grid size last changed. Programs redraw after a resize, and their screen
     /// is not judged until that settles.
@@ -141,6 +145,11 @@ final class PaneTerminal {
         view.performBindingAction(action)
     }
 
+    /// Shows the scrollback from `row` (0 is the oldest line).
+    func scroll(toRow row: Int) {
+        view.scrollToRow(UInt(max(0, row)))
+    }
+
     // MARK: - Find
 
     func startSearch() {
@@ -196,8 +205,13 @@ extension PaneTerminal:
     TerminalSurfaceFontSizeDelegate,
     TerminalSurfacePwdDelegate,
     TerminalSurfaceProgressReportDelegate,
-    TerminalSurfaceGridResizeDelegate
+    TerminalSurfaceGridResizeDelegate,
+    TerminalSurfaceScrollbarDelegate
 {
+    func terminalDidUpdateScrollbar(_ scrollbar: TerminalScrollbar) {
+        scroll.update(total: Int(scrollbar.total), offset: Int(scrollbar.offset), visible: Int(scrollbar.len))
+    }
+
     func terminalDidResize(_ size: TerminalGridMetrics) {
         cellWidthPixels = size.cellWidthPixels
     }

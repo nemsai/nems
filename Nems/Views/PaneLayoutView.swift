@@ -303,6 +303,9 @@ struct PaneView: View {
             ZStack(alignment: .topTrailing) {
                 TerminalHost(terminal: terminal)
                     .accessibilityLabel("Terminal")
+                if AppPreferences.shared.showsTerminalScrollBar {
+                    TerminalScrollBar(terminal: terminal)
+                }
                 if terminal.isSearching {
                     FindBar(
                         text: terminal.searchNeedle,

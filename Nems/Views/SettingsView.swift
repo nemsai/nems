@@ -96,6 +96,13 @@ struct GeneralSettingsView: View {
 
             RestoreSettingsSection()
 
+            Section("Terminal") {
+                Toggle("Show scroll bar", isOn: $preferences.showsTerminalScrollBar)
+                Text("Appears on the right edge of a pane while scrolling or when the pointer is near it. Drag it to move through the output.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Keyboard") {
                 Toggle("Show shortcuts while holding ⌘", isOn: $preferences.showsShortcutHints)
                 Text("Tabs show ⌘1 to ⌘9 and workspaces ⌥⌘1 to ⌥⌘9 until you let go. ⌥⌘[ and ⌥⌘] go to the previous and next workspace.")

@@ -69,6 +69,11 @@ final class AppPreferences {
         didSet { defaults.set(showsShortcutHints, forKey: Keys.shortcutHints) }
     }
 
+    /// Terminal panes show a scroll bar over their right edge while scrolling or hovered.
+    var showsTerminalScrollBar: Bool {
+        didSet { defaults.set(showsTerminalScrollBar, forKey: Keys.terminalScrollBar) }
+    }
+
     var resumesAgentsAutomatically: Bool {
         didSet { defaults.set(resumesAgentsAutomatically, forKey: Keys.resumeAgents) }
     }
@@ -120,6 +125,7 @@ final class AppPreferences {
         static let searchRetention = "search.retentionDays"
         static let resumeAgents = "restore.resumeAgents"
         static let shortcutHints = "keyboard.shortcutHints"
+        static let terminalScrollBar = "terminal.scrollBar"
     }
 
     private init() {
@@ -138,6 +144,7 @@ final class AppPreferences {
             Keys.searchRetention: 90,
             Keys.resumeAgents: true,
             Keys.shortcutHints: true,
+            Keys.terminalScrollBar: true,
         ])
         notificationsEnabled = defaults.bool(forKey: Keys.notifications)
         doNotDisturb = defaults.bool(forKey: Keys.doNotDisturb)
@@ -157,6 +164,7 @@ final class AppPreferences {
         searchRetentionDays = defaults.integer(forKey: Keys.searchRetention)
         resumesAgentsAutomatically = defaults.bool(forKey: Keys.resumeAgents)
         showsShortcutHints = defaults.bool(forKey: Keys.shortcutHints)
+        showsTerminalScrollBar = defaults.bool(forKey: Keys.terminalScrollBar)
         historySearchPlacement = defaults.string(forKey: Keys.historySearchPlacement)
             .flatMap(HistorySearchPlacement.init(rawValue:)) ?? .top
     }
