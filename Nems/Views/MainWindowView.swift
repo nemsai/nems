@@ -199,14 +199,13 @@ private struct EmptyTabState: View {
     }
 }
 
-/// Bottom bar: this Mac and session counts.
+/// Bottom bar: pane and agent counts, and the app's state.
 struct StatusBarView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let agents = model.agentSummary
         HStack(spacing: 16) {
-            Text("This Mac")
             Text(sessionsLabel)
             if agents.total > 0 {
                 Text(agents.total == 1 ? "1 agent" : "\(agents.total) agents")

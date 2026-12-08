@@ -1006,7 +1006,7 @@ public final class NemsServer: @unchecked Sendable {
         /// The most urgent record, with `app` and `title` taken from the nearest ancestor
         /// that has them.
         func aggregatedStatus() -> AgentStatus? {
-            guard let (record, since) = records.values.max(by: { lhs, rhs in
+            guard let (record, since) = Self.shownRecords(records).max(by: { lhs, rhs in
                 lhs.record.state.urgency == rhs.record.state.urgency
                     ? lhs.since < rhs.since
                     : lhs.record.state.urgency < rhs.record.state.urgency
@@ -1027,6 +1027,17 @@ public final class NemsServer: @unchecked Sendable {
                 progress: record.progress,
                 since: since
             )
+        }
+
+        /// The records that count for the pane's state. An agent at rest (its own record,
+        /// id "", idle or done) is finished even while a background task it started still
+        /// works: Claude Code reports each one, and a tunnel or dev server never ends.
+        /// One that needs the user, or failed, still counts.
+        static func shownRecords(_ records: [String: (record: ProgramStatusRecord, since: Date)]) -> [(record: ProgramStatusRecord, since: Date)] {
+            guard let root = records[""], root.record.state == .idle || root.record.state == .done else {
+                return Array(records.values)
+            }
+            return records.filter { $0.key.isEmpty || $0.value.record.state != .working }.map(\.value)
         }
 
         /// `a/b/c` → `a/b`, `a`, and the root "".

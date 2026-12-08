@@ -259,7 +259,9 @@ final class RemoteAccessController {
                                 id: pane.id,
                                 frame: frames[pane.id] ?? .whole,
                                 url: BrowserRegistry.shared.existing(pane.id)?.url?.absoluteString ?? pane.browser?.url ?? "",
-                                title: model.browserTitle(pane.id) ?? ""
+                                title: model.browserTitle(pane.id) ?? "",
+                                driver: BrowserRegistry.shared.existing(pane.id)?.driver,
+                                localPorts: DevServerMonitor.shared.servers(inWorkspace: workspace.id).map(\.port)
                             )
                         }
                     )
@@ -433,6 +435,10 @@ final class RemoteAccessController {
             guard let browser = model.browser(forPane: paneID) else { throw RemoteAnswerError("That browser pane is closed on your Mac.") }
             try await browser.perform(action)
             return .browserFrame(try await browser.remoteFrame(paneID: paneID, maxWidth: maxWidth, after: nil))
+
+        case .browserCookies(let paneID, let url):
+            guard let browser = model.browser(forPane: paneID) else { throw RemoteAnswerError("That browser pane is closed on your Mac.") }
+            return .cookies(await browser.cookies(for: url))
 
         case .closePane(let paneID):
             guard model.location(ofPane: paneID) != nil else { throw RemoteAnswerError("That pane is already closed.") }

@@ -58,9 +58,10 @@ struct MarkdownNoteEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.onChange = onChange
         guard let textView = scrollView.documentView as? NoteTextView else { return }
-        // Only replace the content when it changed elsewhere (not from typing here).
+        // Only replace the content when it changed elsewhere (not from typing here), and
+        // as an edit ⌘Z can take back: text replaced from outside is never lost for good.
         if text != context.coordinator.lastMarkdown {
-            context.coordinator.load(text, into: textView)
+            context.coordinator.load(text, into: textView, undoable: true)
         }
     }
 
@@ -124,10 +125,20 @@ struct MarkdownNoteEditor: NSViewRepresentable {
             }
         }
 
-        func load(_ markdown: String, into textView: NoteTextView) {
+        func load(_ markdown: String, into textView: NoteTextView, undoable: Bool = false) {
             lastMarkdown = markdown
             let attributed = NoteMarkup.attributedString(from: markdown, baseFolder: textView.baseFolder)
-            textView.textStorage?.setAttributedString(attributed)
+            guard let storage = textView.textStorage else { return }
+            let whole = NSRange(location: 0, length: storage.length)
+            if undoable, storage.length > 0, textView.isEditable,
+               textView.shouldChangeText(in: whole, replacementString: attributed.string) {
+                textView.breakUndoCoalescing()
+                storage.replaceCharacters(in: whole, with: attributed)
+                textView.didChangeText()
+                textView.breakUndoCoalescing()
+            } else {
+                storage.setAttributedString(attributed)
+            }
             NoteMarkup.applyStyles(to: textView)
         }
 
@@ -341,16 +352,38 @@ final class NoteTextView: NSTextView {
     }
 
     /// Inserts a checkbox at the start of the current line (toolbar / shortcut).
+    /// The panel's "add checkbox" button: makes the caret's line a to-do. A bullet turns
+    /// into the checkbox, indentation stays in front of it, and a line that already is a
+    /// to-do is left alone (the caret moves past its box).
     func insertCheckbox() {
         guard let storage = textStorage else { return }
-        let lineStart = (string as NSString).lineRange(for: NSRange(location: selectedRange().location, length: 0)).location
-        let insertion = NSMutableAttributedString(attributedString: NoteMarkup.checkbox(checked: false))
-        insertion.append(NSAttributedString(string: " ", attributes: NoteMarkup.baseAttributes))
-        let range = NSRange(location: lineStart, length: 0)
-        guard shouldChangeText(in: range, replacementString: insertion.string) else { return }
-        storage.replaceCharacters(in: range, with: insertion)
+        let text = string as NSString
+        var line = text.lineRange(for: NSRange(location: selectedRange().location, length: 0))
+        if line.length > 0, text.character(at: line.upperBound - 1) == 0x0A { line.length -= 1 }
+        if let box = checkboxIndex(inLine: line) {
+            let after = box + 1 < line.upperBound && text.character(at: box + 1) == 0x20 ? box + 2 : box + 1
+            if selectedRange().location < after { setSelectedRange(NSRange(location: after, length: 0)) }
+            return
+        }
+        let selection = selectedRange()
+        let range: NSRange
+        let replacement: NSAttributedString
+        if let dot = bulletIndex(inLine: line) {
+            range = NSRange(location: dot, length: 1)
+            replacement = NoteMarkup.checkbox(checked: false)
+        } else {
+            let indent = text.substring(with: line).prefix { $0 == " " || $0 == "\t" }.utf16.count
+            let insertion = NSMutableAttributedString(attributedString: NoteMarkup.checkbox(checked: false))
+            insertion.append(NSAttributedString(string: " ", attributes: NoteMarkup.baseAttributes))
+            range = NSRange(location: line.location + indent, length: 0)
+            replacement = insertion
+        }
+        guard shouldChangeText(in: range, replacementString: replacement.string) else { return }
+        storage.replaceCharacters(in: range, with: replacement)
         didChangeText()
-        setSelectedRange(NSRange(location: selectedRange().location + insertion.length, length: 0))
+        let shift = replacement.length - range.length
+        let location = selection.location >= range.location ? selection.location + shift : selection.location
+        setSelectedRange(NSRange(location: min(max(location, range.location + replacement.length), storage.length), length: 0))
     }
 
     // MARK: Images

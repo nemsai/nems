@@ -5,6 +5,8 @@ import NemsAgents
 
 /// Tabs of the selected workspace, with a "+" for a new tab.
 struct TabBarView: View {
+    /// Just taller than the selected tab, which reaches its bottom edge.
+    static let barHeight: CGFloat = 42
     @Environment(AppModel.self) private var model
     let workspace: Workspace
     @State private var renamingTabID: UUID?
@@ -168,11 +170,11 @@ struct TabBarView: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .bottom, spacing: 6) {
             // The strip takes all the width the bar has and scrolls once tabs overflow.
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .bottom, spacing: 6) {
                         ForEach(workspace.tabs) { tab in
                             let isDragged = drag?.id == tab.id
                             let index = workspace.tabs.firstIndex { $0.id == tab.id } ?? 9
@@ -188,7 +190,7 @@ struct TabBarView: View {
                             )
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chipWidths[tab.id] = $0 }
                             .offset(x: isDragged ? drag?.offset ?? 0 : 0)
-                            .zIndex(isDragged ? 1 : 0)
+                            .zIndex(isDragged ? 2 : (tab.id == model.selectedTab?.id ? 1 : 0))
                             // The dragged tab follows the pointer exactly; the others slide.
                             .transaction { if isDragged { $0.animation = nil } }
                             // Middle-click closes a tab, as in browsers.
@@ -198,13 +200,15 @@ struct TabBarView: View {
                     }
                     // Tabs keep their natural width; the strip scrolls instead of squeezing them.
                     .fixedSize(horizontal: true, vertical: false)
+                    // Room for the selected tab's feet at the strip's ends.
+                    .padding(.horizontal, ConnectedTabShape.foot)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabsWidth = $0 }
                     // While everything fits, "+" follows the last tab.
-                    if !isOverflowing { newTabButton }
-                    endArea
+                    if !isOverflowing { newTabButton.frame(height: ConnectedTabShape.height) }
+                    endArea.frame(height: ConnectedTabShape.height)
                 }
-                .padding(.vertical, 2)
-                .frame(minWidth: stripWidth, alignment: .leading)
+                // The tabs sit on the bar's bottom edge; "+" and the end area stay level with them.
+                .frame(minWidth: stripWidth, minHeight: Self.barHeight, alignment: .bottomLeading)
                 .scrollTargetLayout()
             }
             // System scrollers would take layout space in the bar when a mouse is attached,
@@ -232,11 +236,14 @@ struct TabBarView: View {
                 withAnimation(.snappy(duration: 0.2)) { scrollPosition.scrollTo(id: id) }
             }
 
-            // With many tabs, "+" stays pinned at the edge so it is always reachable.
-            if isOverflowing { newTabButton }
+            // With many tabs, "+" stays pinned at the edge so it is always reachable. These
+            // sit level with the tab titles (the tabs are on the bar's bottom edge).
+            if isOverflowing { newTabButton.frame(height: ConnectedTabShape.height) }
 
             ReviewToggle()
+                .frame(height: ConnectedTabShape.height)
             NoteToggle(tab: model.selectedTab)
+                .frame(height: ConnectedTabShape.height)
 
             if model.selectedTab?.isBroadcasting == true {
                 Button {
@@ -252,13 +259,20 @@ struct TabBarView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Typing goes to every pane in this tab. Click to stop (⌥⌘I).")
+                .frame(height: ConnectedTabShape.height)
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: 50)
-        .background(Theme.chromeBackground.opacity(Theme.surfaceOpacity))
+        .frame(height: Self.barHeight)
+        // The bottom line is under the tabs, so the selected one covers it and stays open
+        // to its content.
+        .background(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                Theme.chromeBackground.opacity(Theme.surfaceOpacity)
+                Theme.border.frame(height: 1)
+            }
+        }
         .overlay(alignment: .bottomLeading) { scrollIndicator }
-        .overlay(alignment: .bottom) { Theme.border.frame(height: 1) }
     }
 }
 
@@ -365,10 +379,22 @@ private struct TabChip: View {
             }
         }
         .animation(.easeOut(duration: 0.12), value: showsShortcut)
-        .background(isSelected ? Theme.paneBackground : (isHovered ? Theme.hoverRow : .clear), in: RoundedRectangle(cornerRadius: 8))
+        .background(!isSelected && isHovered ? Theme.hoverRow : .clear, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(isDropTargeted ? Theme.accent : (isSelected ? Theme.border : .clear), lineWidth: isDropTargeted ? 1.5 : 1)
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent, lineWidth: 1.5)
+            }
+        }
+        // As tall as the space down to the bar's bottom edge: the selected tab reaches it
+        // and opens into the tab's content, as in a browser.
+        .padding(.vertical, ConnectedTabShape.inset)
+        .background {
+            if isSelected {
+                ConnectedTabShape()
+                    .fill(Theme.windowBackground.opacity(Theme.surfaceOpacity))
+                ConnectedTabShape(isOutline: true)
+                    .stroke(Theme.border, lineWidth: 1)
+            }
         }
         .contentShape(Rectangle())
         .onHover { hovering in
@@ -629,5 +655,39 @@ final class TabDragSource: NSObject, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .withinApplication ? .move : []
+    }
+}
+
+/// The selected tab: rounded at the top, open at the bottom, with feet that curve out
+/// into the bar's bottom line, so it reads as the top of the content below it. The
+/// outline leaves the bottom open.
+struct ConnectedTabShape: Shape {
+    var isOutline = false
+
+    /// The chip is 32 tall; this much above and below makes it reach the bar's bottom.
+    static let inset: CGFloat = 3
+    static let height: CGFloat = 32 + inset * 2
+    /// How far each foot reaches past the tab's sides.
+    static let foot: CGFloat = 8
+    private let corner: CGFloat = 9
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let foot = Self.foot
+        // Half a point in, so the 1-point outline is crisp and its ends meet the bar's line.
+        let bottom = rect.maxY - (isOutline ? 0.5 : 0)
+        let left = rect.minX + (isOutline ? 0.5 : 0)
+        let right = rect.maxX - (isOutline ? 0.5 : 0)
+        let top = rect.minY + (isOutline ? 0.5 : 0)
+        path.move(to: CGPoint(x: left - foot, y: bottom))
+        path.addQuadCurve(to: CGPoint(x: left, y: bottom - foot), control: CGPoint(x: left, y: bottom))
+        path.addLine(to: CGPoint(x: left, y: top + corner))
+        path.addQuadCurve(to: CGPoint(x: left + corner, y: top), control: CGPoint(x: left, y: top))
+        path.addLine(to: CGPoint(x: right - corner, y: top))
+        path.addQuadCurve(to: CGPoint(x: right, y: top + corner), control: CGPoint(x: right, y: top))
+        path.addLine(to: CGPoint(x: right, y: bottom - foot))
+        path.addQuadCurve(to: CGPoint(x: right + foot, y: bottom), control: CGPoint(x: right, y: bottom))
+        if !isOutline { path.closeSubpath() }
+        return path
     }
 }

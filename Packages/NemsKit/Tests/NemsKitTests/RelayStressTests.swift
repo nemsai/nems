@@ -338,6 +338,8 @@ import Testing
                 default:
                     break
                 }
+            case .stream:
+                break
             }
         }
 

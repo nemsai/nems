@@ -126,13 +126,21 @@ public struct RemoteFeature: RawRepresentable, Hashable, Codable, Sendable, Cust
     public static let terminalFlow = RemoteFeature("terminalFlow")
     /// `feedChanges`: a pane's feed as changes from what the phone has, not all of it.
     public static let feedChanges = RemoteFeature("feedChanges")
+    /// `openStream` and `RemotePacket.stream`: the phone's own browser connects to sites
+    /// through the Mac, so `localhost` and the Mac's network work there.
+    public static let webTunnel = RemoteFeature("webTunnel")
+    /// `checkCertificate`: the phone's browser trusts what the Mac trusts.
+    public static let certificateTrust = RemoteFeature("certificateTrust")
+    /// `browserCookies`: the phone's browser, following an agent's moves in the pane, is
+    /// signed in like the pane.
+    public static let browserMirror = RemoteFeature("browserMirror")
 
     /// What every Mac could do before Macs listed their features (protocol version 1).
     public static let baseline: Set<RemoteFeature> = [.terminals, .search, .notes, .code, .tabs, .panes, .keepAwake]
 
     /// What a Mac built from this source offers. Add a feature here once the Mac answers
     /// its requests for real.
-    public static let offeredByThisBuild: Set<RemoteFeature> = baseline.union([.editNotes, .noteImages, .commit, .commitMessage, .feed, .pasteImage, .notificationSettings, .push, .relayAccess, .browser, .browserFit, .terminalFlow, .feedChanges])
+    public static let offeredByThisBuild: Set<RemoteFeature> = baseline.union([.editNotes, .noteImages, .commit, .commitMessage, .feed, .pasteImage, .notificationSettings, .push, .relayAccess, .browser, .browserFit, .terminalFlow, .feedChanges, .webTunnel, .browserMirror, .certificateTrust])
 }
 
 extension RemoteRequest {
@@ -159,6 +167,9 @@ extension RemoteRequest {
         case .setNotifications: .notificationSettings
         case .registerPushToken: .pushNotifications
         case .browserFrame, .browserAction: .browser
+        case .browserCookies: .browserMirror
+        case .openStream: .webTunnel
+        case .checkCertificate: .certificateTrust
         case .received: .terminalFlow
         }
     }

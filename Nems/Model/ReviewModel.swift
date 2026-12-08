@@ -41,6 +41,15 @@ final class ReviewModel {
             if isUntrackedCollapsed, selectedFile?.kind == .untracked { selectedPath = trackedFiles.first?.path }
         }
     }
+    /// A repository without a single commit whose folder is full of files git doesn't
+    /// track: almost always a `git init` run by mistake (in Downloads, or the home folder).
+    /// The panel says so instead of listing thousands of "new" files.
+    var looksLikeStrayRepository: Bool {
+        !branch.hasCommits && trackedFiles.isEmpty && untrackedFiles.count > 1000 && !showsStrayRepository
+    }
+    /// The user asked to see the files of such a repository anyway.
+    var showsStrayRepository = false
+
     /// The files in the order the list shows them, for ↑↓.
     var visibleFiles: [GitFileChange] { isUntrackedCollapsed ? trackedFiles : trackedFiles + untrackedFiles }
     private(set) var lineCounts: [String: GitLineCount] = [:]

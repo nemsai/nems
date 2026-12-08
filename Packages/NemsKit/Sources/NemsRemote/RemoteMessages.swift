@@ -24,7 +24,9 @@ public struct RemoteClientInfo: Codable, Sendable, Equatable {
     /// Terminal output held back when the phone falls behind (`RemoteFeature.terminalFlow`):
     /// it acknowledges what it got, and the screen comes afresh once it catches up.
     public static let terminalFlow = "terminalFlow"
-    public static let acceptedByThisBuild = [compressedTerminal, terminalFlow]
+    /// `RemotePacket.stream`: the browser's connections through the Mac (`RemoteFeature.webTunnel`).
+    public static let webTunnel = "webTunnel"
+    public static let acceptedByThisBuild = [compressedTerminal, terminalFlow, webTunnel]
 
     public init(deviceID: UUID, name: String, kind: String, appVersion: String, accepts: [String]? = RemoteClientInfo.acceptedByThisBuild) {
         self.deviceID = deviceID
@@ -36,6 +38,7 @@ public struct RemoteClientInfo: Codable, Sendable, Equatable {
 
     public var acceptsCompressedTerminal: Bool { accepts?.contains(Self.compressedTerminal) == true }
     public var acceptsTerminalFlow: Bool { accepts?.contains(Self.terminalFlow) == true }
+    public var acceptsWebTunnel: Bool { accepts?.contains(Self.webTunnel) == true }
 }
 
 /// A terminal size in cells.
@@ -137,6 +140,18 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
     /// Taps, scrolls, types or navigates in a browser pane; answered with the
     /// `.browserFrame` after it.
     case browserAction(paneID: UUID, RemoteBrowserAction, maxWidth: Int)
+    /// The pane's cookies that a request to `url` would send, so the phone's browser is
+    /// signed in like the pane while it follows an agent there (`RemoteFeature.browserMirror`).
+    /// Answered with `.cookies`.
+    case browserCookies(paneID: UUID, url: String)
+    /// A TCP connection from this Mac to `host:port`, for the phone's browser
+    /// (`RemoteFeature.webTunnel`). `id` is the phone's, unique while it's open; bytes then
+    /// go both ways as `RemotePacket.stream`. Answered with `.ok` once connected.
+    case openStream(id: UInt32, host: String, port: UInt16)
+    /// Whether this Mac trusts a site's certificate chain (DER, leaf first) for `host`:
+    /// local sites like `*.test` are signed by authorities only the Mac trusts (Laravel
+    /// Herd, mkcert). Answered with `.ok`, or `.failure` saying why not.
+    case checkCertificate(host: String, chain: [Data])
 
     /// APNs device token, for notifications through the relay.
     case registerPushToken(Data)
@@ -154,7 +169,9 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
              .note, .noteAsset, .changes, .diff, .listFiles, .readFile, .feed, .feedChanges, .registerPushToken,
              .setNotifications, .relayAccess, .browserFrame, .received:
             false
-        case .browserAction, .fitTerminal, .typeText, .pasteImage, .newTab, .closeTab, .splitPane, .closePane, .setKeepAwake,
+        // Cookies are sign-ins, and a stream reaches anything the Mac can.
+        case .browserCookies, .openStream, .checkCertificate,
+             .browserAction, .fitTerminal, .typeText, .pasteImage, .newTab, .closeTab, .splitPane, .closePane, .setKeepAwake,
              .saveNote, .addNoteImage, .commit, .writeCommitMessage, .push:
             true
         }
@@ -171,14 +188,14 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
     public var isForApp: Bool {
         switch self {
         case .note, .noteAsset, .changes, .diff, .listFiles, .readFile, .browserFrame, .browserAction,
-             .newTab, .closeTab, .splitPane, .closePane, .setKeepAwake, .saveNote, .addNoteImage, .commit,
+             .browserCookies, .newTab, .closeTab, .splitPane, .closePane, .setKeepAwake, .saveNote, .addNoteImage, .commit,
              .writeCommitMessage, .push:
             true
         // The transcript comes from the agent's log, which the server reads itself: it
         // shows while the app is closed, like the terminal.
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .fitTerminal,
              .typeText, .pasteImage, .searchHistory, .registerPushToken, .setNotifications, .feed, .feedChanges, .relayAccess,
-             .received:
+             .received, .openStream, .checkCertificate:
             false
         }
     }
@@ -215,6 +232,7 @@ public enum RemoteResponse: Codable, Sendable, Equatable {
     case relayAccess(url: URL, hostID: String, code: String)
     case paneOpened(paneID: UUID)
     case browserFrame(RemoteBrowserFrame)
+    case cookies([RemoteCookie])
     /// The device may only watch (spec 7.3, safety).
     case denied(String)
     /// Not available yet, or needs the Nems app on the Mac.

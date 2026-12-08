@@ -76,6 +76,27 @@ extension BrowserPane {
         )
     }
 
+    /// The cookies a request from this pane to `address` would send: for the phone's
+    /// browser, so it's signed in like the pane when it follows an agent here.
+    func cookies(for address: String) async -> [RemoteCookie] {
+        guard let target = URL(string: address), let host = target.host()?.lowercased() else { return [] }
+        let path = target.path.isEmpty ? "/" : target.path
+        let isSecure = target.scheme?.lowercased() == "https" || host == "localhost" || host == "127.0.0.1"
+        let now = Date()
+        return await webView.configuration.websiteDataStore.httpCookieStore.allCookies().filter { cookie in
+            let domain = cookie.domain.lowercased()
+            let bare = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
+            let domainMatches = host == bare || (domain.hasPrefix(".") && host.hasSuffix("." + bare))
+            let pathMatches = path.hasPrefix(cookie.path) || cookie.path.isEmpty
+            let current = cookie.expiresDate.map { $0 > now } ?? true
+            return domainMatches && pathMatches && current && (!cookie.isSecure || isSecure)
+        }.map { cookie in
+            RemoteCookie(name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, expires: cookie.expiresDate,
+                         isSecure: cookie.isSecure, isHTTPOnly: cookie.isHTTPOnly,
+                         sameSite: cookie.sameSitePolicy.map { $0 == .sameSiteStrict ? "Strict" : "Lax" })
+        }
+    }
+
     private static func jpeg(_ image: NSImage, maxWidth: Double) -> Data? {
         guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil), source.width > 0 else { return nil }
         let scale = min(1, maxWidth / Double(source.width))

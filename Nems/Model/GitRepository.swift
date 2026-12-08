@@ -157,6 +157,8 @@ nonisolated struct GitBranchState: Equatable, Sendable {
     var behind = 0
     /// The remote to push a branch without an upstream to ("origin").
     var pushRemote: String?
+    /// The repository has a commit (`git init` alone makes none).
+    var hasCommits = true
 }
 
 /// Runs git in a repository. Everything runs off the main thread.
@@ -449,6 +451,7 @@ nonisolated enum Git {
 
     static func branchState(in root: String) async -> GitBranchState {
         var state = GitBranchState()
+        state.hasCommits = await hasHead(in: root)
         let branch = await run(["symbolic-ref", "--quiet", "--short", "HEAD"], in: root)
         state.branch = branch.succeeded ? branch.output.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let upstream = await run(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], in: root)
@@ -464,7 +467,7 @@ nonisolated enum Git {
             let remotes = await run(["remote"], in: root).output.split(separator: "\n").map(String.init)
             state.pushRemote = remotes.contains("origin") ? "origin" : remotes.first
             // Without an upstream, everything on the branch is still to push.
-            if state.pushRemote != nil, await hasHead(in: root) { state.ahead = max(state.ahead, 1) }
+            if state.pushRemote != nil, state.hasCommits { state.ahead = max(state.ahead, 1) }
         }
         return state
     }

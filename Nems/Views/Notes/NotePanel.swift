@@ -40,6 +40,15 @@ struct NotePanel: View {
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([NoteStore.folder(for: tab.id)])
                     }
+                    let versions = store.versions(for: tab.id)
+                    Menu("Earlier Versions") {
+                        ForEach(versions) { version in
+                            Button("\(version.savedAt.formatted(date: .abbreviated, time: .shortened)) — \(version.preview)") {
+                                store.restore(version, of: tab.id)
+                            }
+                        }
+                    }
+                    .disabled(versions.isEmpty)
                     Divider()
                     Button("Notes Archive…") { openWindow(id: "notes-archive") }
                 } label: {

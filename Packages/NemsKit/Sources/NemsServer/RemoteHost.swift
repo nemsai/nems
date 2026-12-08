@@ -233,6 +233,10 @@ final class RemoteHost: @unchecked Sendable {
         var heldBack: Set<UUID> = []
         var terminalInFlight: Int { terminalSent - terminalAcknowledged }
         var lastTypingLog: [UUID: Date] = [:]
+        /// The phone reads `RemotePacket.stream` (`RemoteFeature.webTunnel`).
+        var acceptsStreams = false
+        /// Its browser's connections through this Mac; made on the first.
+        var streams: RemoteStreamTable?
         var isClosed = false
         var isThroughRelay: Bool { transport is RelayRemoteTransport }
 
@@ -431,6 +435,7 @@ final class RemoteHost: @unchecked Sendable {
         let key = ObjectIdentifier(peer)
         peers.removeValue(forKey: key)
         for id in peer.openTerminals { endFit(of: id, by: peer) }
+        peer.streams?.closeAll()
         if let client = peer.client { server.removeRemoteClient(client) }
         pendingAppRequests = pendingAppRequests.filter { $0.value.peer != key }
         peer.transport.close()
@@ -482,6 +487,13 @@ final class RemoteHost: @unchecked Sendable {
             guard device.access == .full else { return }
             server.writeRemote(bytes, to: id)
             logTyping(in: id, by: peer)
+        case .stream(let id, let frame):
+            guard let streams = peer.streams else { return }
+            guard currentDevice(of: peer)?.access == .full else {
+                streams.closeAll()
+                return
+            }
+            streams.received(frame, for: id)
         case .message:
             switch packet.readRequest() {
             case .request(let envelope):
@@ -559,6 +571,7 @@ final class RemoteHost: @unchecked Sendable {
         peer.core.deviceAdmitted()
         peer.core.compressesTerminal = info.acceptsCompressedTerminal
         peer.holdsTerminalBack = info.acceptsTerminalFlow
+        peer.acceptsStreams = info.acceptsWebTunnel
         if let tunnel = peer.transport as? RelayRemoteTransport { relay.admitted(tunnel, as: device.id) }
         peer.client = server.addRemoteClient(PeerConnection(host: self, peer: ObjectIdentifier(peer)))
         updateDevice(device.id) { $0.isConnected = true; $0.lastSeenAt = Date() }
@@ -696,6 +709,34 @@ final class RemoteHost: @unchecked Sendable {
         case .setNotifications(let preferences):
             updateDevice(device.id) { $0.notifications = preferences }
             respond(envelope.id, .ok, to: peer)
+
+        case .openStream(let id, let host, let port):
+            guard peer.acceptsStreams else {
+                respond(envelope.id, .unsupported(Self.updateMac), to: peer)
+                return
+            }
+            let streams = peer.streams ?? RemoteStreamTable(queue: queue) { [weak self, weak peer] id, frame in
+                guard let self, let peer else { return }
+                self.send(.stream(id: id, frame), to: peer)
+            }
+            peer.streams = streams
+            let known = streams.hosts.count
+            streams.open(id: id, host: host, port: port) { [weak self] problem in
+                guard let self, !peer.isClosed else { return }
+                self.respond(envelope.id, problem.map { .failure($0) } ?? .ok, to: peer)
+            }
+            // Once per address and connection, or a page would fill the log.
+            if streams.hosts.count > known, known < 20 { log(device, "Browsed \(host):\(port) through this Mac") }
+
+        case .checkCertificate(let host, let chain):
+            // Trust settings can mean a look at the keychain or the network: off the queue.
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let problem = Self.certificateProblem(host: host, chain: chain)
+                self?.queue.async { [weak self] in
+                    guard let self, !peer.isClosed else { return }
+                    self.respond(envelope.id, problem.map { .failure($0) } ?? .ok, to: peer)
+                }
+            }
 
         case .received(let bytes):
             // Not answered: it comes every few dozen kilobytes.
@@ -1169,7 +1210,10 @@ final class RemoteHost: @unchecked Sendable {
             for peer in peers.values where peer.device?.id == id {
                 send(.accessChanged(access), to: peer)
                 // Read-only now: the pane goes back to the Mac's size.
-                if access == .readOnly { for terminal in peer.openTerminals { endFit(of: terminal, by: peer) } }
+                if access == .readOnly {
+                    for terminal in peer.openTerminals { endFit(of: terminal, by: peer) }
+                    peer.streams?.closeAll()
+                }
             }
             isOverviewDirty = true
 

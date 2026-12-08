@@ -74,8 +74,14 @@ struct NemsCommands: Commands {
         CommandMenu("Pane") {
             Button("Split Right") { model.split(.horizontal) }
                 .keyboardShortcut("d")
+            // ⌃⌥⌘ and an arrow for the other sides: ⌥⌘D is the system's Dock shortcut,
+            // ⌥⌘ arrows move the focus and ⌃⌘ arrows resize.
+            Button("Split Left") { model.split(.horizontal, before: true) }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option, .control])
             Button("Split Down") { model.split(.vertical) }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
+            Button("Split Up") { model.split(.vertical, before: true) }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option, .control])
             Button("Open Browser Pane") { model.openBrowserPane(url: nil) }
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(model.selectedTab == nil)

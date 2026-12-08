@@ -227,12 +227,44 @@ public struct RemoteBrowserPane: Codable, Sendable, Equatable, Identifiable {
     /// "" for a new page that hasn't opened anything.
     public var url: String
     public var title: String
+    /// An agent driving the page ("Claude Code"), when one is; nil from older Macs.
+    public var driver: String?
+    /// Ports dev servers listen on in this workspace: the phone's browser forwards them
+    /// from its own `localhost`, which WebKit never sends through a proxy.
+    public var localPorts: [UInt16]?
 
-    public init(id: UUID, frame: RemoteRect, url: String, title: String) {
+    public init(id: UUID, frame: RemoteRect, url: String, title: String, driver: String? = nil, localPorts: [UInt16]? = nil) {
         self.id = id
         self.frame = frame
         self.url = url
         self.title = title
+        self.driver = driver
+        self.localPorts = localPorts
+    }
+}
+
+/// A cookie of a browser pane, for the phone's browser (`browserCookies`).
+public struct RemoteCookie: Codable, Sendable, Equatable {
+    public var name: String
+    public var value: String
+    /// As the cookie has it: ".example.com" for subdomains too.
+    public var domain: String
+    public var path: String
+    public var expires: Date?
+    public var isSecure: Bool
+    public var isHTTPOnly: Bool
+    /// "Lax", "Strict" or "None"; nil when unset.
+    public var sameSite: String?
+
+    public init(name: String, value: String, domain: String, path: String, expires: Date?, isSecure: Bool, isHTTPOnly: Bool, sameSite: String?) {
+        self.name = name
+        self.value = value
+        self.domain = domain
+        self.path = path
+        self.expires = expires
+        self.isSecure = isSecure
+        self.isHTTPOnly = isHTTPOnly
+        self.sameSite = sameSite
     }
 }
 

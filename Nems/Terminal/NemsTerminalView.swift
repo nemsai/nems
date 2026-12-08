@@ -50,8 +50,11 @@ final class NemsTerminalView: TerminalView {
     private func contextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        func add(_ title: String, _ action: Selector, symbol: String, enabled: Bool = true) {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        func add(_ title: String, _ action: Selector, symbol: String, enabled: Bool = true,
+                 key: String = "", modifiers: NSEvent.ModifierFlags = .command) {
+            // The key is shown only, as a reminder of the app's shortcut (Pane menu).
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
             item.target = self
             item.isEnabled = enabled
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -60,10 +63,12 @@ final class NemsTerminalView: TerminalView {
         add("Copy", #selector(copy(_:)), symbol: "doc.on.doc", enabled: hasSelection)
         add("Paste", #selector(menuPaste(_:)), symbol: "doc.on.clipboard", enabled: Self.clipboardHasContent)
         menu.addItem(.separator())
-        add("Split Right", #selector(splitRight(_:)), symbol: "rectangle.righthalf.inset.filled")
-        add("Split Left", #selector(splitLeft(_:)), symbol: "rectangle.lefthalf.inset.filled")
-        add("Split Down", #selector(splitDown(_:)), symbol: "rectangle.bottomhalf.inset.filled")
-        add("Split Up", #selector(splitUp(_:)), symbol: "rectangle.tophalf.inset.filled")
+        add("Split Right", #selector(splitRight(_:)), symbol: "rectangle.righthalf.inset.filled", key: "d")
+        add("Split Left", #selector(splitLeft(_:)), symbol: "rectangle.lefthalf.inset.filled",
+            key: String(UnicodeScalar(UInt16(NSLeftArrowFunctionKey))!), modifiers: [.command, .option, .control])
+        add("Split Down", #selector(splitDown(_:)), symbol: "rectangle.bottomhalf.inset.filled", key: "d", modifiers: [.command, .shift])
+        add("Split Up", #selector(splitUp(_:)), symbol: "rectangle.tophalf.inset.filled",
+            key: String(UnicodeScalar(UInt16(NSUpArrowFunctionKey))!), modifiers: [.command, .option, .control])
         menu.addItem(.separator())
         add("Send Right Click to Terminal", #selector(sendRightClick(_:)), symbol: "cursorarrow.click.2")
         return menu

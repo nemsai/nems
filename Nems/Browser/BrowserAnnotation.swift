@@ -78,8 +78,17 @@ final class BrowserAnnotation {
     /// The shape being dragged out.
     private(set) var drawing: Mark?
     var draft: TextDraft?
-    var tool = Tool.pen {
-        didSet { if tool != .text { commitDraft() } }
+    /// Starts as the one last used, in any pane.
+    var tool = BrowserAnnotation.lastTool {
+        didSet {
+            if tool != .text { commitDraft() }
+            UserDefaults.standard.set(tool.rawValue, forKey: Self.lastToolKey)
+        }
+    }
+
+    private static let lastToolKey = "browserAnnotationTool"
+    private static var lastTool: Tool {
+        UserDefaults.standard.string(forKey: lastToolKey).flatMap(Tool.init(rawValue:)) ?? .pen
     }
     var ink = Ink.red
     /// The user started a mark: the pane takes the focus (see `BrowserPane.startAnnotating`).

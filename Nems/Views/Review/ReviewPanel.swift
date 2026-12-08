@@ -42,6 +42,8 @@ struct ReviewPanel: View {
                 )
             } else if review.root == nil {
                 loading("Reading the repository…")
+            } else if review.looksLikeStrayRepository, let root = review.root {
+                strayRepository(root: root)
             } else if review.files.isEmpty {
                 placeholder(title: "No changes", detail: "Everything is committed. Changes an agent makes show up here as they happen.")
                 footer
@@ -240,6 +242,29 @@ struct ReviewPanel: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// A repository with no commits and thousands of untracked files (see
+    /// `ReviewModel.looksLikeStrayRepository`).
+    private func strayRepository(root: String) -> some View {
+        VStack(spacing: 10) {
+            Text("No commits in this repository")
+                .font(.system(size: 13, weight: .semibold))
+            Text("\((root as NSString).abbreviatingWithTildeInPath) is a git repository with no commits, so all \(review.untrackedFiles.count.formatted()) files in it count as new. If it isn't meant to be a repository, delete its .git folder.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                Button("Show .git in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: root).appending(path: ".git")])
+                }
+                Button("Show Files Anyway") { review.showsStrayRepository = true }
+            }
+            .controlSize(.small)
+            .padding(.top, 4)
+        }
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

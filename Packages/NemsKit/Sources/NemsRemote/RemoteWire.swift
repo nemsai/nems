@@ -61,6 +61,10 @@ public enum RemotePacket: Sendable, Equatable {
     /// A `RemoteRequestEnvelope` (phone → Mac) or a `RemoteEvent` (Mac → phone).
     case message(Data)
     case terminal(paneID: UUID, bytes: Data)
+    /// A TCP stream the phone's browser opened through the Mac (`RemoteFeature.webTunnel`),
+    /// by the id the phone gave it in `openStream`. Only between builds that both read it:
+    /// older ones refuse the kind.
+    case stream(id: UInt32, RemoteStreamFrame)
 
     static let messageKind: UInt8 = 0
     static let terminalKind: UInt8 = 1
@@ -68,6 +72,8 @@ public enum RemotePacket: Sendable, Equatable {
     /// the size unpacked (`UInt32` big-endian), then the compressed bytes. An agent's
     /// redraws shrink five to twenty times, which on a slow network is the wait.
     static let compressedTerminalKind: UInt8 = 2
+    /// The stream id (`UInt32` big-endian), what it is (`RemoteStreamFrame`), then its bytes.
+    static let streamKind: UInt8 = 3
     /// Smaller output isn't worth compressing.
     static let compressionThreshold = 512
     /// The most a compressed packet may unpack to (a replay is at most about 4 MB).
@@ -113,6 +119,21 @@ public enum RemotePacket: Sendable, Equatable {
             withUnsafeBytes(of: paneID.uuid) { out.append(contentsOf: $0) }
             out.append(bytes)
             return out
+        case .stream(let id, let frame):
+            var out = Data([Self.streamKind])
+            withUnsafeBytes(of: id.bigEndian) { out.append(contentsOf: $0) }
+            switch frame {
+            case .data(let bytes):
+                out.append(RemoteStreamFrame.dataTag)
+                out.append(bytes)
+            case .credit(let total):
+                out.append(RemoteStreamFrame.creditTag)
+                withUnsafeBytes(of: UInt64(max(0, total)).bigEndian) { out.append(contentsOf: $0) }
+            case .close(let reason):
+                out.append(RemoteStreamFrame.closeTag)
+                if let reason { out.append(Data(reason.prefix(200).utf8)) }
+            }
+            return out
         }
     }
 
@@ -136,6 +157,24 @@ public enum RemotePacket: Sendable, Equatable {
                 throw RemoteWireError.malformedPacket
             }
             self = .terminal(paneID: uuid, bytes: bytes)
+        case Self.streamKind:
+            guard body.count >= 5 else { throw RemoteWireError.malformedPacket }
+            let id = body.prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+            let tag = body[body.startIndex + 4]
+            let rest = body.dropFirst(5)
+            switch tag {
+            case RemoteStreamFrame.dataTag:
+                self = .stream(id: id, .data(Data(rest)))
+            case RemoteStreamFrame.creditTag:
+                guard rest.count == 8 else { throw RemoteWireError.malformedPacket }
+                let total = rest.reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+                guard total <= UInt64(Int.max) else { throw RemoteWireError.malformedPacket }
+                self = .stream(id: id, .credit(Int(total)))
+            case RemoteStreamFrame.closeTag:
+                self = .stream(id: id, .close(rest.isEmpty ? nil : String(decoding: rest, as: UTF8.self)))
+            default:
+                throw RemoteWireError.malformedPacket
+            }
         default:
             throw RemoteWireError.malformedPacket
         }
@@ -264,7 +303,7 @@ public struct RemoteClientCore: Sendable {
                     if case .welcome(let mac, _)? = try? packet.decodeEvent() {
                         acknowledges = client.acceptsTerminalFlow && mac.supports(.terminalFlow)
                     }
-                case .message:
+                case .message, .stream:
                     break
                 }
             }

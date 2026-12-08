@@ -55,9 +55,12 @@ import Testing
         private let queue = DispatchQueue(label: "test.phone")
         private var events: [RemoteEvent] = []
         private var output: [UUID: Data] = [:]
+        private var streamFrames: [UInt32: [RemoteStreamFrame]] = [:]
         private(set) var isClosed = false
+        let deviceID: UUID
 
         init(identity: RemoteIdentity, info: RemoteClientInfo, mac: RemoteClientCore.Mac, port: UInt16) {
+            deviceID = info.deviceID
             core = RemoteClientCore(identity: identity, client: info, mac: mac)
             connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
             connection.stateUpdateHandler = { [weak self] state in
@@ -83,6 +86,7 @@ import Testing
                         switch packet {
                         case .terminal(let id, let bytes): self.output[id, default: Data()].append(bytes)
                         case .message: if let event = try? packet.decodeEvent() { self.events.append(event) }
+                        case .stream(let id, let frame): self.streamFrames[id, default: []].append(frame)
                         }
                     }
                     self.lock.unlock()
@@ -102,6 +106,24 @@ import Testing
             lock.unlock()
             if let bytes { connection.send(content: bytes, completion: .idempotent) }
             return id
+        }
+
+        func send(_ frame: RemoteStreamFrame, on stream: UInt32) {
+            lock.lock()
+            let bytes = try? core.seal(.stream(id: stream, frame))
+            lock.unlock()
+            if let bytes { connection.send(content: bytes, completion: .idempotent) }
+        }
+
+        /// The data received on a stream so far.
+        func streamData(_ id: UInt32) -> Data {
+            lock.lock(); defer { lock.unlock() }
+            return (streamFrames[id] ?? []).reduce(into: Data()) { if case .data(let bytes) = $1 { $0.append(bytes) } }
+        }
+
+        func streamClosed(_ id: UInt32) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return (streamFrames[id] ?? []).contains { if case .close = $0 { true } else { false } }
         }
 
         func type(_ text: String, in pane: UUID) {
@@ -131,7 +153,7 @@ import Testing
         }
     }
 
-    private func waitUntil(timeout: TimeInterval = 8, _ condition: () -> Bool) -> Bool {
+    func waitUntil(timeout: TimeInterval = 8, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if condition() { return true }
@@ -140,7 +162,7 @@ import Testing
         return condition()
     }
 
-    private func sendRemote(_ message: RemoteAppMessage, on app: FrameConnection) throws {
+    func sendRemote(_ message: RemoteAppMessage, on app: FrameConnection) throws {
         app.send(ClientMessage.remote(try JSONEncoder.nemsRemote.encode(message)))
     }
 
@@ -428,7 +450,7 @@ import Testing
     }
 
     /// A server with remote access on and a pairing code showing, for the tests below.
-    private func withHost(_ body: (NemsServer, AppInbox, FrameConnection, PairingInvitation) throws -> Void) throws {
+    func withHost(_ body: (NemsServer, AppInbox, FrameConnection, PairingInvitation) throws -> Void) throws {
         signal(SIGPIPE, SIG_IGN)
         let base = FileManager.default.temporaryDirectory.appending(path: "nems-remote-test-\(UUID().uuidString)")
         let socket = NSTemporaryDirectory() + "nems-rh-\(UUID().uuidString.prefix(8)).sock"
