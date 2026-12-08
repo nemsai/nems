@@ -486,8 +486,17 @@ final class AppModel {
 
     // MARK: - Session restore
 
+    /// Long commands that ended in a tab out of sight, by pane, until the tab is opened
+    /// (see AppModel+CommandActivity.swift).
+    var finishedCommands: [UUID: FinishedCommand] = [:]
+    /// Bumped when a running command turns long, so the dots showing it redraw.
+    var commandActivityRevision = 0
+    /// Each pane's last finished command as the shell reported it, for its exit status.
+    @ObservationIgnored var lastFinishedCommand: [UUID: ShellCommand] = [:]
+
     /// The shell reported a command starting at its prompt, or ending (nil).
     private func runningCommandChanged(_ id: UUID, _ command: ShellCommand?) {
+        commandActivityChanged(id, command)
         updatePane(id) { pane in
             guard let command else {
                 pane.running = nil
@@ -865,6 +874,7 @@ final class AppModel {
     }
 
     private func shellCommandFinished(_ id: UUID, _ command: ShellCommand) {
+        recordExitStatus(id, command)
         guard let scope = historyScope(forPane: id), scope.isEnabled else { return }
         HistoryStore.shared.record(command, workspace: scope.workspaceID, ignoreList: AppPreferences.shared.historyIgnorePatterns)
     }

@@ -253,7 +253,15 @@ struct WorkspaceRow: View {
                 }
             }
             Spacer(minLength: 0)
-            AgentSummaryIndicator(summary: model.agentSummary(for: workspace))
+            // One mark per row: an agent asking for attention first, then a long command
+            // (a dev server, a build), then agents at rest.
+            let agentSummary = model.agentSummary(for: workspace)
+            let agentNeedsAttention = [.blocked, .working, .error].contains(agentSummary.mostUrgent)
+            if !agentNeedsAttention, let activity = model.commandActivity(forWorkspace: workspace) {
+                CommandActivityDot(activity: activity)
+            } else {
+                AgentSummaryIndicator(summary: agentSummary)
+            }
             if model.effectiveSettings(for: workspace).isMuted == true {
                 Image(systemName: "bell.slash")
                     .font(.system(size: 11))

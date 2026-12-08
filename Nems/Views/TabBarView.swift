@@ -337,6 +337,14 @@ private struct TabChip: View {
             if agents.isEmpty, let terminal = model.registry.existingTerminal(tab.focusedPaneID),
                let status = terminal.exitStatus, status != 0 {
                 StatusDot(terminal: terminal, agent: nil)
+            } else if let activity = model.commandActivity(forTab: tab) {
+                // Also beside agents: their state sits on their marks before the name, a
+                // dev server in the next pane gets its dot after it.
+                CommandActivityDot(activity: activity)
+                    // Opening the tab shows how it ended.
+                    .task(id: isSelected) {
+                        if isSelected, case .finished = activity { model.clearFinishedCommands(inTab: tab) }
+                    }
             }
             if tab.root.panes.contains(where: { model.registry.existingTerminal($0.id)?.spec.sandbox != nil }) {
                 Image(systemName: "shield.lefthalf.filled")
