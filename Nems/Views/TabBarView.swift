@@ -17,6 +17,9 @@ struct TabBarView: View {
     @State private var scrollMetrics = ScrollMetrics()
     @State private var wheelMonitor: Any?
     @State private var isStripHovered = false
+    /// The strip moved lately: the indicator shows until it has been still a moment.
+    @State private var isScrolling = false
+    @State private var scrollQuietTask: Task<Void, Never>?
     /// The tab being dragged along the bar, and how far.
     @State private var drag: TabDrag?
     @State private var chipWidths: [UUID: CGFloat] = [:]
@@ -58,6 +61,9 @@ struct TabBarView: View {
             Capsule()
                 .fill(Theme.textSecondary.opacity(isStripHovered ? 0.7 : 0.4))
                 .frame(width: thumbWidth, height: 3)
+                // Like macOS's overlay scrollers: only while scrolling.
+                .opacity(isScrolling ? 1 : 0)
+                .animation(.easeOut(duration: isScrolling ? 0.1 : 0.4), value: isScrolling)
                 .offset(x: travel * progress)
                 .frame(width: metrics.visibleWidth, alignment: .leading)
                 .padding(.leading, 12)
@@ -87,6 +93,17 @@ struct TabBarView: View {
                 scrollPosition.scrollTo(x: target)
                 return nil
             }
+        }
+    }
+
+    /// Shows the indicator, and hides it once the strip has been still for a moment.
+    private func scrollMoved() {
+        if !isScrolling { isScrolling = true }
+        scrollQuietTask?.cancel()
+        scrollQuietTask = Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            isScrolling = false
         }
     }
 
@@ -218,8 +235,9 @@ struct TabBarView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
             .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
                 ScrollMetrics(offset: geometry.contentOffset.x, contentWidth: geometry.contentSize.width, visibleWidth: geometry.containerSize.width)
-            } action: { _, metrics in
+            } action: { old, metrics in
                 scrollMetrics = metrics
+                if metrics.offset != old.offset { scrollMoved() }
             }
             .onHover { hovering in
                 isStripHovered = hovering

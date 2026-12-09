@@ -29,12 +29,12 @@ struct PaneLayoutView: View {
                 // The room every tab's panes get: terminals of tabs not shown yet are made
                 // at the size they'll have here (AppModel.expectedTerminalSize).
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { model.tabAreaSize = $0 }
-                if model.isReviewPanelOpen {
+                if tab.sidePanel == .code {
                     notesDivider(availableWidth: geometry.size.width)
                         .modifier(HiddenWhileCodeZoomed())
                     // The Code panel's place; the panel itself is laid over it (below).
                     Color.clear.frame(width: panelWidth)
-                } else if model.isNotePanelOpen {
+                } else if tab.sidePanel == .notes {
                     notesDivider(availableWidth: geometry.size.width)
                     NotePanel(tab: tab)
                         .frame(width: panelWidth)
@@ -45,25 +45,23 @@ struct PaneLayoutView: View {
             // changes its width: the terminals keep their size and stay on screen behind
             // it (no resize, no parking), and the panel and its diff aren't rebuilt.
             .overlay(alignment: .trailing) {
-                if model.isReviewPanelOpen {
+                if tab.sidePanel == .code {
                     ZoomableCodePanel(workspace: workspace, tab: tab, width: panelWidth, zoomedWidth: geometry.size.width)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
         }
-        .animation(.snappy(duration: 0.2), value: model.isNotePanelOpen)
-        .animation(.snappy(duration: 0.2), value: model.isReviewPanelOpen)
         .padding(12)
         .background(Theme.windowBackground.opacity(Theme.surfaceOpacity))
     }
 
     /// The width of the panel that is open: notes and review each keep their own.
     private var panelWidth: Double {
-        model.isReviewPanelOpen ? model.reviewPanelWidth : model.notePanelWidth
+        tab.sidePanel == .code ? model.reviewPanelWidth : model.notePanelWidth
     }
 
     private func savePanelWidth(_ width: Double?) {
-        if model.isReviewPanelOpen {
+        if tab.sidePanel == .code {
             model.state.reviewPanelWidth = width
         } else {
             model.state.notePanelWidth = width

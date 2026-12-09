@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import NemsAgents
 import NemsProtocol
 import Observation
@@ -881,30 +882,39 @@ final class AppModel {
 
     // MARK: - Notes
 
-    var isNotePanelOpen: Bool { state.isNotePanelOpen ?? false }
+    /// Notes and Code open per tab: the selected tab's panel.
+    var isNotePanelOpen: Bool { selectedTab?.sidePanel == .notes }
 
     static let defaultNotePanelWidth: Double = 320
     var notePanelWidth: Double { state.notePanelWidth ?? Self.defaultNotePanelWidth }
 
     func toggleNotePanel() {
-        state.isNotePanelOpen = !isNotePanelOpen
-        if isNotePanelOpen { Analytics.track("note_opened") }
         // One panel at a time beside the terminal: a diff needs the room.
-        if isNotePanelOpen { state.isReviewPanelOpen = false }
+        setSidePanel(isNotePanelOpen ? nil : .notes)
+        if isNotePanelOpen { Analytics.track("note_opened") }
+    }
+
+    /// Opens or closes the selected tab's panel. Animated here, not by the view: switching
+    /// to a tab with another panel open swaps it at once.
+    private func setSidePanel(_ panel: SidePanel?) {
+        guard let location = selectedLocation,
+              state.workspaces[location.workspace].tabs[location.tab].sidePanel != panel else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            state.workspaces[location.workspace].tabs[location.tab].sidePanel = panel
+        }
     }
 
     // MARK: - Review
 
-    var isReviewPanelOpen: Bool { state.isReviewPanelOpen ?? false }
+    var isReviewPanelOpen: Bool { selectedTab?.sidePanel == .code }
 
     static let defaultReviewPanelWidth: Double = 620
     var reviewPanelWidth: Double { state.reviewPanelWidth ?? Self.defaultReviewPanelWidth }
 
     func toggleReviewPanel() {
-        state.isReviewPanelOpen = !isReviewPanelOpen
-        if isReviewPanelOpen { Analytics.track("code_panel_opened") }
+        setSidePanel(isReviewPanelOpen ? nil : .code)
         if isReviewPanelOpen {
-            state.isNotePanelOpen = false
+            Analytics.track("code_panel_opened")
         } else {
             reviewPanelZoomed = false
             focusSelectedPaneSoon()
@@ -938,11 +948,11 @@ final class AppModel {
         }
         var tab = TerminalTab(pane: Pane(workingDirectory: state.workspaces[w].path))
         tab.customTitle = note.tabTitle
+        tab.sidePanel = .notes
         NoteStore.shared.restore(note.id, to: tab.id)
         state.workspaces[w].tabs.append(tab)
         state.workspaces[w].selectedTabID = tab.id
         state.selectedWorkspaceID = state.workspaces[w].id
-        state.isNotePanelOpen = true
         NSApp.activate()
         openMainWindow?()
         focusSelectedPaneSoon()

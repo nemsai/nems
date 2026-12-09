@@ -110,11 +110,19 @@ struct TerminalTab: Codable, Identifiable, Equatable {
     var zoomedPaneID: UUID?
     /// While on, typing in any pane is sent to every pane of the tab.
     var isBroadcasting = false
+    /// The panel open beside this tab's panes, if any: each tab keeps its own.
+    var sidePanel: SidePanel?
 
     init(pane: Pane) {
         root = .leaf(pane)
         focusedPaneID = pane.id
     }
+}
+
+/// What can open beside a tab's panes.
+enum SidePanel: String, Codable {
+    case code
+    case notes
 }
 
 /// A terminal in a tab. Its id is also the id of the session in the background server.
@@ -218,12 +226,8 @@ struct AppState: Codable, Equatable {
     var selectedWorkspaceID: UUID?
     var closedTabs: [ClosedTab] = []
     var sidebarWidth: Double = 264
-    /// Whether the notes panel is shown beside the terminal.
-    var isNotePanelOpen: Bool?
     /// Width of the notes panel, in points.
     var notePanelWidth: Double?
-    /// Whether the Review panel (what changed since the last commit) is shown.
-    var isReviewPanelOpen: Bool?
     var reviewPanelWidth: Double?
     /// "Always restart" and "Never ask" choices for commands after a reboot.
     var restartRules: [RestartRule]?
