@@ -94,6 +94,8 @@ struct Workspace: Codable, Identifiable, Equatable {
     var tabs: [TerminalTab] = []
     var selectedTabID: UUID?
     var settings = SharedSettings()
+    /// Its own picture instead of the colored initial (`WorkspaceIconStore`); nil: none.
+    var iconID: String?
 
     var url: URL { URL(fileURLWithPath: path, isDirectory: true) }
     var initial: String { name.first.map { String($0).uppercased() } ?? "?" }

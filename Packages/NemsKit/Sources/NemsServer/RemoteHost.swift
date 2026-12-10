@@ -738,6 +738,15 @@ final class RemoteHost: @unchecked Sendable {
                 }
             }
 
+        case .workspaceIcon(let id):
+            // By content id only, never a path the phone chose.
+            guard WorkspaceIcon.isValidID(id),
+                  let data = try? Data(contentsOf: NemsPaths.workspaceIcons.appending(path: "\(id).png")) else {
+                respond(envelope.id, .failure("This icon isn't on the computer anymore."), to: peer)
+                return
+            }
+            respond(envelope.id, .asset(data), to: peer)
+
         case .received(let bytes):
             // Not answered: it comes every few dozen kilobytes.
             peer.terminalAcknowledged = min(peer.terminalSent, max(peer.terminalAcknowledged, bytes))

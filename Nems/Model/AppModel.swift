@@ -1558,6 +1558,13 @@ final class AppModel {
         state.workspaces[index].settings.colorHex = nil
     }
 
+    /// Sets or removes (nil) a workspace's picture; icons no workspace uses are deleted.
+    func setIcon(_ iconID: String?, forWorkspace id: UUID) {
+        guard let index = state.workspaces.firstIndex(where: { $0.id == id }) else { return }
+        state.workspaces[index].iconID = iconID
+        WorkspaceIconStore.removeUnused(keeping: Set(state.workspaces.compactMap(\.iconID)))
+    }
+
     /// Mutes or unmutes a workspace's alerts. Unmuting inside a muted group sets an explicit
     /// override, so the workspace really alerts again.
     func setMuted(_ muted: Bool, workspace id: UUID) {

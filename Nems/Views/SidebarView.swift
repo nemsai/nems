@@ -213,11 +213,7 @@ struct WorkspaceRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(workspace.initial)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 26, height: 26)
-                .background(Color(hex: model.color(for: workspace)), in: RoundedRectangle(cornerRadius: 7))
+            WorkspaceBadge(workspace: workspace)
             VStack(alignment: .leading, spacing: 1) {
                 if isRenaming {
                     TextField("Workspace name", text: $draftName)
@@ -374,7 +370,12 @@ struct WorkspaceMenu: View {
                     Label { Text(Theme.colorName(hex)) } icon: { Theme.swatch(hex, checked: workspace.colorHex == hex) }
                 }
             }
+            Divider()
+            // Any color, from the color well in Workspace Settings.
+            Button("Custom…") { model.settingsTarget = .workspace(workspace.id) }
         }
+        // A picture of its own, or the website's icon: chosen in Workspace Settings.
+        Button(workspace.iconID == nil ? "Set Icon…" : "Change Icon…") { model.settingsTarget = .workspace(workspace.id) }
         Menu("Move to Group") {
             Button("None") { model.moveWorkspace(workspace.id, toGroup: nil) }
                 .disabled(workspace.groupID == nil)

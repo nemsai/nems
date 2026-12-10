@@ -222,7 +222,7 @@ final class RemoteAccessController {
             RemoteWorkspace(
                 id: workspace.id,
                 name: workspace.name,
-                colorHex: workspace.colorHex,
+                colorHex: model.color(for: workspace),
                 path: workspace.path,
                 branch: model.branches[workspace.id],
                 groupID: workspace.groupID,
@@ -269,7 +269,9 @@ final class RemoteAccessController {
                 selectedTabID: workspace.selectedTabID.flatMap { id in
                     workspace.tabs.first { $0.id == id }?.root.panes.contains { !$0.isSimulator } == true ? id : nil
                 },
-                terminalColors: Self.terminalColors(for: workspace)
+                terminalColors: Self.terminalColors(for: workspace),
+                // Only the id: the phone asks for the picture when it hasn't got it.
+                iconID: workspace.iconID
             )
         }
         return RemoteOverview(mac: mac, groups: groups, workspaces: workspaces)

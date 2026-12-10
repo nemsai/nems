@@ -153,6 +153,10 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
     /// Herd, mkcert). Answered with `.ok`, or `.failure` saying why not.
     case checkCertificate(host: String, chain: [Data])
 
+    /// A workspace's icon by `RemoteWorkspace.iconID`, which the phone keeps
+    /// (`RemoteFeature.workspaceIcons`). Answered with `.asset` (PNG).
+    case workspaceIcon(id: String)
+
     /// APNs device token, for notifications through the relay.
     case registerPushToken(Data)
     /// Which alerts this device wants; sent on connecting and when changed. Answered
@@ -167,7 +171,7 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
         switch self {
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .searchHistory,
              .note, .noteAsset, .changes, .diff, .listFiles, .readFile, .feed, .feedChanges, .registerPushToken,
-             .setNotifications, .relayAccess, .browserFrame, .received:
+             .setNotifications, .relayAccess, .browserFrame, .received, .workspaceIcon:
             false
         // Cookies are sign-ins, and a stream reaches anything the Mac can.
         case .browserCookies, .openStream, .checkCertificate,
@@ -195,7 +199,7 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
         // shows while the app is closed, like the terminal.
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .fitTerminal,
              .typeText, .pasteImage, .searchHistory, .registerPushToken, .setNotifications, .feed, .feedChanges, .relayAccess,
-             .received, .openStream, .checkCertificate:
+             .received, .openStream, .checkCertificate, .workspaceIcon:
             false
         }
     }

@@ -146,11 +146,7 @@ struct FindPanel: View {
             Theme.border.frame(width: 1, height: 18).padding(.horizontal, 4)
             if let id = find.workspaceID, let workspace = model.state.workspaces.first(where: { $0.id == id }) {
                 HStack(spacing: 6) {
-                    Text(workspace.initial)
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 15, height: 15)
-                        .background(Color(hex: model.color(for: workspace)), in: RoundedRectangle(cornerRadius: 4))
+                    WorkspaceBadge(workspace: workspace, size: 15, cornerRadius: 4, fontSize: 9)
                     Text(workspace.name).font(.system(size: 12))
                     Button { find.workspaceID = nil } label: {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))

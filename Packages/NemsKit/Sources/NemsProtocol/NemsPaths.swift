@@ -36,5 +36,10 @@ public enum NemsPaths {
 
     /// Nems' own commands (`nems`, and the `claude` that adds Nems' hooks).
     public static var bin: URL { shellIntegration.appending(path: "bin", directoryHint: .isDirectory) }
+
+    /// Workspace icons, as PNG files named by their content (`WorkspaceIcon.id`).
+    public static var workspaceIcons: URL {
+        dataDirectory.appending(path: "workspace-icons", directoryHint: .isDirectory)
+    }
 }
 #endif

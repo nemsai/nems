@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import NemsProtocol
 
 // What the Mac tells a paired iPhone or iPad (spec 7). Everything here is plain data,
@@ -159,8 +160,12 @@ public struct RemoteWorkspace: Codable, Sendable, Equatable, Identifiable {
     /// The colors its terminals use on the Mac (programs pick their own colors to suit
     /// them, so the phone draws them the same). Nil from older Macs.
     public var terminalColors: RemoteTerminalColors?
+    /// The workspace's icon, by its content (`WorkspaceIcon.id`): the phone keeps icons it
+    /// has and asks for one (`workspaceIcon`) only when this changes. Nil: no icon, or
+    /// older Macs.
+    public var iconID: String?
 
-    public init(id: UUID, name: String, colorHex: String, path: String, branch: String? = nil, groupID: UUID? = nil, tabs: [RemoteTab] = [], selectedTabID: UUID? = nil, terminalColors: RemoteTerminalColors? = nil) {
+    public init(id: UUID, name: String, colorHex: String, path: String, branch: String? = nil, groupID: UUID? = nil, tabs: [RemoteTab] = [], selectedTabID: UUID? = nil, terminalColors: RemoteTerminalColors? = nil, iconID: String? = nil) {
         self.id = id
         self.name = name
         self.colorHex = colorHex
@@ -170,6 +175,25 @@ public struct RemoteWorkspace: Codable, Sendable, Equatable, Identifiable {
         self.tabs = tabs
         self.selectedTabID = selectedTabID
         self.terminalColors = terminalColors
+        self.iconID = iconID
+    }
+}
+
+/// A workspace's icon, named by what's in it, so the same picture always has the same id
+/// and a changed one a new id.
+public enum WorkspaceIcon {
+    /// The first 32 hex digits of the PNG's SHA-256.
+    public static func id(of png: Data) -> String {
+        String(sha256Hex(png).prefix(32))
+    }
+
+    /// Only ids `id(of:)` could have made: safe to use as a file name.
+    public static func isValidID(_ id: String) -> Bool {
+        id.count == 32 && id.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+    }
+
+    private static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
 
