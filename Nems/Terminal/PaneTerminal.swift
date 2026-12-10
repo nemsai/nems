@@ -307,6 +307,7 @@ extension PaneTerminal:
     }
 
     func terminalDidChangeFontSize(_ fontSize: Float) {
+        guard fontSize.isFinite, fontSize > 0 else { return }
         self.fontSize = fontSize
         onFontSizeChange?(id, fontSize)
         positionGhostSoon()

@@ -348,7 +348,11 @@ extension PaneTerminal {
 final class GhostTextView: NSView {
     var text = "" { didSet { needsDisplay = true } }
     var cellSize = CGSize(width: 8, height: 16)
-    var fontSize: CGFloat = 13
+    /// Ghostty can report a zero or non-finite size mid-change; AppKit returns a nil font
+    /// for those, which crashes the attributes dictionary in `draw`. Keep the last good size.
+    var fontSize: CGFloat = 13 {
+        didSet { if !fontSize.isFinite || fontSize <= 0 { fontSize = oldValue } }
+    }
 
     override var isFlipped: Bool { true }
 

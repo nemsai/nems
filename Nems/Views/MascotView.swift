@@ -119,15 +119,15 @@ struct MascotView: View {
 /// macOS tints it for light and dark menu bars. The eye masks are cut out and the eyes
 /// inside them show what the agents are doing.
 enum MenuBarIcon {
-    /// Wide enough for the face and the "needs you" badge, as tall as the system's own
-    /// menu bar icons.
-    static let size = NSSize(width: 22, height: 18)
+    /// Wide enough for the face and the "needs you" badge, a little smaller than the system's own
+    /// menu bar icons (22×18) so it sits lighter in the bar.
+    static let size = NSSize(width: 20, height: 16)
 
     /// Keeping the Mac awake: a coffee cup on the face's top right.
     private static let cup: NSImage? = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 8, weight: .semibold))
+        .withSymbolConfiguration(.init(pointSize: 7.5, weight: .semibold))
     /// The cup's left edge: over the ear, clear of the eye.
-    private static let cupX: CGFloat = 16
+    private static let cupX: CGFloat = 14.5
     /// Room above the face for the cup, and as much below, so the face doesn't move up or down.
     private static let cupRise: CGFloat = 2
     /// The clear line around the cup that sets it apart from the face.
