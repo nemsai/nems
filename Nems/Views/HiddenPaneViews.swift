@@ -50,7 +50,7 @@ struct HiddenPaneFold: View {
             }
         }
         // Hovered: a little darker, with a stronger edge, to say it can be clicked.
-        .background(isHovered ? Theme.hoverRow.opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .background(isHovered ? Theme.hoverRow.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 10))
         .background(colors.fill, in: RoundedRectangle(cornerRadius: 10))
         .background(Theme.paneBackground.opacity(Theme.surfaceOpacity), in: RoundedRectangle(cornerRadius: 10))
         .overlay {
@@ -281,7 +281,7 @@ struct HiddenPaneColors {
             dot = Theme.idle
             fill = .clear
             border = Theme.border
-            hoverBorder = Theme.textSecondary.opacity(0.45)
+            hoverBorder = Theme.textSecondary.opacity(0.3)
             return
         case .output: dot = Theme.working
         case .error: dot = Theme.failure
@@ -290,7 +290,7 @@ struct HiddenPaneColors {
         }
         fill = dot.opacity(0.07)
         border = dot.opacity(0.35)
-        hoverBorder = dot.opacity(0.6)
+        hoverBorder = dot.opacity(0.45)
     }
 
     static func description(_ state: HiddenPaneState) -> String {
