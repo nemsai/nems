@@ -215,6 +215,12 @@ private struct BrowserHeader: View {
                 model.closePane(pane.id)
             }
             .revealed(isHovering)
+            if model.canHidePane(pane.id) {
+                // Folds the pane to a rail or a header row, as terminals do.
+                HeaderIconButton(systemImage: "minus", help: "Hide pane (⌘⇧H)") {
+                    model.hidePane(pane.id)
+                }
+            }
         }
         .animation(.easeOut(duration: 0.12), value: isHovering)
     }
@@ -244,6 +250,8 @@ private struct BrowserHeader: View {
             Button("Split Down") { model.split(.vertical, pane: pane.id) }
             Button("Move Pane to New Tab") { model.movePaneToNewTab(pane.id) }
                 .disabled(tab.root.panes.count < 2)
+            Button("Hide Pane") { model.hidePane(pane.id) }
+                .disabled(!model.canHidePane(pane.id))
             Divider()
             Button("Close Pane") { model.closePane(pane.id) }
         } label: {

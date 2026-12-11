@@ -20,6 +20,9 @@ nonisolated final class ServerClient: @unchecked Sendable {
     private var connection: FrameConnection?
     private var sinks: [UUID: InMemoryTerminalSession] = [:]
     private var broadcastTargets: [UUID: [UUID]] = [:]
+    private var tapped: Set<UUID> = []
+    /// Sessions just attached: their next data is the replay of output from before.
+    private var replaying: Set<UUID> = []
 
     // Confined to `queue`.
     private var isStarted = false
@@ -28,6 +31,12 @@ nonisolated final class ServerClient: @unchecked Sendable {
 
     /// Called on the main actor for every control message from the server.
     var onMessage: (@MainActor @Sendable (ServerMessage) -> Void)?
+    /// Output of a pane in `setTapped`, on the connection's queue, without the replay
+    /// that comes on attaching. Set once, before start.
+    var onTappedOutput: (@Sendable (UUID, Data) -> Void)?
+    /// A tapped pane attached: commands reported right after are from before. On the
+    /// connection's queue.
+    var onTappedAttach: (@Sendable (UUID) -> Void)?
     /// Called on the main actor when the connection comes up or goes down.
     var onConnectionChange: (@MainActor @Sendable (Bool) -> Void)?
 
@@ -48,6 +57,12 @@ nonisolated final class ServerClient: @unchecked Sendable {
 
     func unregister(_ id: UUID) {
         lock.withLock { _ = sinks.removeValue(forKey: id) }
+    }
+
+    /// Output of these panes is also handed to `onTappedOutput` (on the connection's
+    /// queue): hidden panes, whose new lines are counted.
+    func setTapped(_ ids: Set<UUID>) {
+        lock.withLock { tapped = ids }
     }
 
     /// While a tab broadcasts, input typed in any of its panes goes to all of them.
@@ -120,9 +135,21 @@ nonisolated final class ServerClient: @unchecked Sendable {
     private func received(_ frame: Frame) {
         switch frame {
         case .data(let id, let bytes):
-            lock.withLock { sinks[id] }?.receive(bytes)
+            let (sink, isTapped) = lock.withLock {
+                let isReplay = replaying.remove(id) != nil
+                return (sinks[id], tapped.contains(id) && !isReplay)
+            }
+            sink?.receive(bytes)
+            if isTapped { onTappedOutput?(id, bytes) }
         case .control:
             guard let message = try? frame.decodeMessage(ServerMessage.self) else { return }
+            if case .attached(let info) = message {
+                let isTapped = lock.withLock {
+                    replaying.insert(info.id)
+                    return tapped.contains(info.id)
+                }
+                if isTapped { onTappedAttach?(info.id) }
+            }
             let handler = onMessage
             Task { @MainActor in handler?(message) }
         case .textLine:

@@ -4,10 +4,10 @@ import Foundation
 /// across a reboot. Escape sequences are dropped, carriage returns and erases are applied
 /// line by line, and full-screen programs (the alternate screen) are left out: their
 /// screens make no sense as text.
-enum ScrollbackText {
+public enum ScrollbackText {
     /// `dropsPrompts`: leave out what shell integration marks as the prompt and the line
     /// being typed (OSC 133 `A` until `C`), keeping only what commands print.
-    static func lines(from data: Data, limit: Int = 5000, dropsPrompts: Bool = false) -> [String] {
+    public static func lines(from data: Data, limit: Int = 5000, dropsPrompts: Bool = false) -> [String] {
         var lines: [String] = []
         var line: [Character] = []
         var cursor = 0

@@ -92,6 +92,10 @@ struct NemsCommands: Commands {
                 .disabled(model.focusedBrowser == nil)
             Button(model.isReviewPanelZoomed ? "Restore Layout" : "Zoom Pane") { model.toggleZoom() }
                 .keyboardShortcut(.return, modifiers: [.command, .shift])
+            // Pressed again, brings the pane back.
+            Button("Hide Pane") { model.toggleHidePane() }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+                .disabled(model.selectedTab.map { $0.root.panes.count < 2 } ?? true)
             Divider()
             Menu("Focus") {
                 Button("Left") { model.focusPane(.left) }

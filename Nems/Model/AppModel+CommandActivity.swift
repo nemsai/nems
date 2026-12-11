@@ -89,6 +89,7 @@ extension AppModel {
     /// It comes just before the end of the running command, or after it.
     func recordExitStatus(_ id: UUID, _ command: ShellCommand) {
         lastFinishedCommand[id] = command
+        HiddenPaneMonitor.shared.commandFinished(id, status: command.exitStatus)
         guard var finished = finishedCommands[id], finished.exitStatus == nil,
               finished.command == command.command, let status = command.exitStatus else { return }
         finished.exitStatus = status

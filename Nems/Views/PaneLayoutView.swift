@@ -118,22 +118,41 @@ private struct PaneNodeView: View {
     let node: PaneNode
     let workspace: Workspace
     let tab: TerminalTab
+    /// Every pane here is hidden: they fold along this axis, as rails or header rows.
+    var foldedAlong: SplitAxis?
 
     var body: some View {
-        switch node {
-        case .leaf(let pane):
-            // Keyed by pane, so moving panes around never hands one pane's view (and
-            // terminal host) to another.
-            PaneView(pane: pane, workspace: workspace, tab: tab)
-                .id(pane.id)
-        case .split(let id, let axis, let ratio, let first, let second):
-            SplitView(splitID: id, axis: axis, ratio: ratio) {
-                PaneNodeView(node: first, workspace: workspace, tab: tab)
-            } second: {
-                PaneNodeView(node: second, workspace: workspace, tab: tab)
+        if let foldedAlong {
+            HiddenPaneStrip(panes: node.panes, axis: foldedAlong)
+        } else {
+            switch node {
+            case .leaf(let pane):
+                // Keyed by pane, so moving panes around never hands one pane's view (and
+                // terminal host) to another.
+                PaneView(pane: pane, workspace: workspace, tab: tab)
+                    .id(pane.id)
+            case .split(let id, let axis, let ratio, let first, let second):
+                // One side all hidden folds to its rails or rows; its share of the split is
+                // kept for when it comes back. (Both hidden: the split folds further up.)
+                let fold: SplitFold? = first.isAllHidden == second.isAllHidden ? nil
+                    : first.isAllHidden ? .first(HiddenPaneStrip.length(count: first.panes.count))
+                    : .second(HiddenPaneStrip.length(count: second.panes.count))
+                SplitView(splitID: id, axis: axis, ratio: ratio, fold: fold) {
+                    PaneNodeView(node: first, workspace: workspace, tab: tab, foldedAlong: fold?.isFirst == true ? axis : nil)
+                } second: {
+                    PaneNodeView(node: second, workspace: workspace, tab: tab, foldedAlong: fold?.isFirst == false ? axis : nil)
+                }
             }
         }
     }
+}
+
+/// A side of a split whose panes are all hidden, and the room its folds take.
+enum SplitFold: Equatable {
+    case first(CGFloat)
+    case second(CGFloat)
+
+    var isFirst: Bool { if case .first = self { true } else { false } }
 }
 
 /// Two panes with a draggable gap between them. Double-click the gap to make them equal.
@@ -142,6 +161,7 @@ private struct SplitView<First: View, Second: View>: View {
     let splitID: UUID
     let axis: SplitAxis
     let ratio: Double
+    var fold: SplitFold?
     @ViewBuilder let first: First
     @ViewBuilder let second: Second
     @State private var isHovered = false
@@ -151,9 +171,14 @@ private struct SplitView<First: View, Second: View>: View {
     var body: some View {
         GeometryReader { geometry in
             let total = (axis == .horizontal ? geometry.size.width : geometry.size.height) - gap
-            SplitLayout(axis: axis, ratio: ratio, gap: gap) {
+            SplitLayout(axis: axis, ratio: ratio, gap: gap, fold: fold) {
                 first
-                divider(total: total)
+                // Nothing to drag next to folded panes.
+                if fold == nil {
+                    divider(total: total)
+                } else {
+                    Color.clear
+                }
                 second
             }
             // The divider's drag is measured against the whole split.
@@ -195,6 +220,7 @@ private struct SplitLayout: Layout {
     let axis: SplitAxis
     var ratio: Double
     let gap: CGFloat
+    var fold: SplitFold?
 
     /// Double-clicking a divider animates the ratio.
     var animatableData: Double {
@@ -211,7 +237,11 @@ private struct SplitLayout: Layout {
         let horizontal = axis == .horizontal
         let length = horizontal ? bounds.width : bounds.height
         let total = max(0, length - gap)
-        let firstLength = max(0, total * ratio)
+        let firstLength: CGFloat = switch fold {
+        case .first(let length): min(length, total)
+        case .second(let length): max(0, total - length)
+        case nil: max(0, total * ratio)
+        }
         let lengths = [firstLength, gap, max(0, total - firstLength)]
         var offset: CGFloat = 0
         for (subview, part) in zip(subviews, lengths) {
@@ -435,11 +465,19 @@ private struct PaneHeader: View {
                     .help("Connecting to the session")
             }
             quickActions
+            if model.canHidePane(pane.id) {
+                // Folds the pane to a rail or a header row; its process keeps running.
+                HeaderIconButton(systemImage: "minus", help: "Hide pane (⌘⇧H)") {
+                    model.hidePane(pane.id)
+                }
+            }
             Menu {
                 Button("Split Right") { model.split(.horizontal, pane: pane.id) }
                 Button("Split Down") { model.split(.vertical, pane: pane.id) }
                 Button(tab.zoomedPaneID == pane.id ? "Restore Layout" : "Zoom Pane") { model.toggleZoom(pane: pane.id) }
                     .disabled(tab.root.panes.count < 2)
+                Button("Hide Pane") { model.hidePane(pane.id) }
+                    .disabled(!model.canHidePane(pane.id))
                 Divider()
                 Toggle("Sandboxed", isOn: Binding(
                     get: { terminal.spec.sandbox != nil },

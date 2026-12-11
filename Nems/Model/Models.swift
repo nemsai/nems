@@ -150,8 +150,12 @@ struct Pane: Codable, Identifiable, Equatable {
     /// Set for an iOS Simulator pane: a simulator's screen instead of a terminal. Mac
     /// only: never shown on a paired iPhone or iPad. Has no session in the server.
     var simulator: SimulatorPage?
+    /// Folded away to a rail or a header row; it keeps its place in the split and its
+    /// process keeps running. Nil (from older saves) is shown.
+    var isHidden: Bool?
 
     var isBrowser: Bool { browser != nil }
+    var hidden: Bool { isHidden == true }
     var isSimulator: Bool { simulator != nil }
     /// A terminal, with a session in the server: neither a browser nor a simulator.
     var isTerminal: Bool { browser == nil && simulator == nil }

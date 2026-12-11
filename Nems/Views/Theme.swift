@@ -32,6 +32,8 @@ enum Theme {
 
     static let working = Color(light: 0x2563EB, dark: 0x60A5FA)
     static let done = Color(light: 0x15803D, dark: 0x4ADE80)
+    /// Output that looks like an error, in a hidden pane's dot.
+    static let failure = Color(light: 0xB91C1C, dark: 0xF87171)
     static let idle = Color(light: 0xA8A39A, dark: 0x6B6760)
 
     static let mono = Font.system(size: 11, design: .monospaced)

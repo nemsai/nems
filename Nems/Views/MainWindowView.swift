@@ -277,6 +277,7 @@ struct StatusBarView: View {
 
     private var sessionsLabel: String {
         let panes = model.state.workspaces.flatMap(\.tabs).reduce(0) { $0 + $1.root.panes.count }
-        return panes == 1 ? "1 pane" : "\(panes) panes"
+        let hidden = model.hiddenPaneCount
+        return (panes == 1 ? "1 pane" : "\(panes) panes") + (hidden > 0 ? " · \(hidden) hidden" : "")
     }
 }

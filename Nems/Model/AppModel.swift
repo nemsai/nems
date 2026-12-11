@@ -112,6 +112,8 @@ final class AppModel {
     }
 
     func start() {
+        // Taps the server connection, so it's set before that starts.
+        HiddenPaneMonitor.shared.start()
         registry.start()
         startBranchPolling()
         AgentNotifier.shared.onOpenPane = { [weak self] id in
@@ -129,6 +131,7 @@ final class AppModel {
         #if DEBUG
         PerfProbe.event("start: terminals made")
         #endif
+        syncHiddenPanes()
         startAmbientStatus()
         KeepAwakeController.shared.activeAgentCount = { [weak self] in self?.keepAwakeAgentCount() ?? 0 }
         KeepAwakeController.shared.start()
@@ -183,7 +186,7 @@ final class AppModel {
 
     /// The pane is in the selected tab and not hidden behind a zoomed pane.
     func isPaneOnScreen(_ id: UUID) -> Bool {
-        guard let tab = selectedTab, tab.root.contains(id) else { return false }
+        guard let tab = selectedTab, let pane = tab.root.pane(id), !pane.hidden else { return false }
         return tab.zoomedPaneID == nil || tab.zoomedPaneID == id
     }
 
@@ -1438,6 +1441,8 @@ final class AppModel {
         state.selectedWorkspaceID = state.workspaces[location.workspace].id
         state.workspaces[location.workspace].selectedTabID = state.workspaces[location.workspace].tabs[location.tab].id
         state.workspaces[location.workspace].tabs[location.tab].focusedPaneID = paneID
+        // A hidden pane comes back to be seen.
+        if state.workspaces[location.workspace].tabs[location.tab].root.pane(paneID)?.hidden == true { showPane(paneID) }
         if let zoomed = state.workspaces[location.workspace].tabs[location.tab].zoomedPaneID, zoomed != paneID {
             state.workspaces[location.workspace].tabs[location.tab].zoomedPaneID = nil
         }
@@ -2073,9 +2078,11 @@ final class AppModel {
         if updated.focusedPaneID == id {
             updated.focusedPaneID = tab.root.neighbor(of: id, toward: .left)
                 ?? tab.root.neighbor(of: id, toward: .up)
-                ?? remaining.panes.first?.id ?? id
+                ?? remaining.visiblePanes.first?.id ?? remaining.panes.first?.id ?? id
         }
         state.workspaces[location.workspace].tabs[location.tab] = updated
+        // Closing the last shown pane brings a hidden one back.
+        if tab.root.pane(id)?.hidden == true || updated.root.isAllHidden { syncHiddenPanes() }
         focusSelectedPaneSoon()
     }
 

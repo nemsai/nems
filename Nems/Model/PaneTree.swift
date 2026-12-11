@@ -13,6 +13,12 @@ extension PaneNode {
         }
     }
 
+    /// The panes that aren't hidden.
+    var visiblePanes: [Pane] { panes.filter { !$0.hidden } }
+
+    /// Every pane in this part of the tree is hidden: it folds to rails or header rows.
+    var isAllHidden: Bool { panes.allSatisfy(\.hidden) }
+
     func pane(_ id: UUID) -> Pane? {
         panes.first { $0.id == id }
     }
@@ -204,8 +210,10 @@ extension PaneNode {
         let frames = frames()
         guard let origin = frames[paneID] else { return nil }
         let epsilon = 0.0001
+        let hidden = Set(panes.filter(\.hidden).map(\.id))
         let candidates = frames.filter { id, frame in
-            guard id != paneID else { return false }
+            // Hidden panes take no focus.
+            guard id != paneID, !hidden.contains(id) else { return false }
             switch direction {
             case .left: return frame.maxX <= origin.minX + epsilon && overlaps(frame, origin, vertical: true)
             case .right: return frame.minX >= origin.maxX - epsilon && overlaps(frame, origin, vertical: true)

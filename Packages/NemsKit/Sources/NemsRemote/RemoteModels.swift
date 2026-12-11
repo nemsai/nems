@@ -369,8 +369,11 @@ public struct RemotePane: Codable, Sendable, Equatable, Identifiable {
     /// The pane whose agent started this one as a helper (`nems run`). Nil from a Mac
     /// that doesn't send it.
     public var parentPaneID: UUID?
+    /// Hidden (folded away) on the Mac, with what happened since; nil while shown, and
+    /// from Macs that can't hide panes.
+    public var hidden: RemoteHiddenPane?
 
-    public init(id: UUID, frame: RemoteRect, workingDirectory: String, isSandboxed: Bool = false, changes: RemoteChangeCount? = nil, terminal: RemoteTerminalInfo? = nil, parentPaneID: UUID? = nil) {
+    public init(id: UUID, frame: RemoteRect, workingDirectory: String, isSandboxed: Bool = false, changes: RemoteChangeCount? = nil, terminal: RemoteTerminalInfo? = nil, parentPaneID: UUID? = nil, hidden: RemoteHiddenPane? = nil) {
         self.id = id
         self.frame = frame
         self.workingDirectory = workingDirectory
@@ -378,6 +381,34 @@ public struct RemotePane: Codable, Sendable, Equatable, Identifiable {
         self.changes = changes
         self.terminal = terminal
         self.parentPaneID = parentPaneID
+        self.hidden = hidden
+    }
+}
+
+/// A pane folded away on the Mac: the dot that stands in for it there.
+public struct RemoteHiddenPane: Codable, Sendable, Equatable {
+    public enum Activity: String, Codable, Sendable {
+        /// No output since it was hidden.
+        case quiet
+        /// New lines since it was hidden.
+        case output
+        /// Output that looks like an error, or a command that failed.
+        case error
+        /// An agent in it is asking something.
+        case needsYou
+        /// A command or agent finished there.
+        case done
+
+        /// Unknown from a newer Mac: shown as new output.
+        public init(from decoder: Decoder) throws {
+            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .output
+        }
+    }
+
+    public var activity: Activity
+
+    public init(activity: Activity) {
+        self.activity = activity
     }
 }
 

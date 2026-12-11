@@ -249,7 +249,9 @@ final class RemoteAccessController {
                                 workingDirectory: pane.workingDirectory,
                                 isSandboxed: model.registry.existingTerminal(pane.id)?.spec.sandbox != nil,
                                 changes: changeCounts[pane.id],
-                                parentPaneID: pane.parentPaneID
+                                parentPaneID: pane.parentPaneID,
+                                // The dot's state, not the count: it changes rarely.
+                                hidden: pane.hidden ? RemoteHiddenPane(activity: model.hiddenPaneState(pane.id).remote) : nil
                             )
                         },
                         focusedPaneID: focused,
