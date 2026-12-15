@@ -234,6 +234,17 @@ struct StatusBarView: View {
                 Text("Awake: \(KeepAwakeController.shared.summary)")
                     .help(KeepAwakeController.shared.lidClosedBlocker.map { "Lid closed mode is paused: \($0)" } ?? "Nems keeps the Mac awake")
             }
+            if Updater.shared.readyVersion == nil, let version = Updater.shared.availableVersion {
+                // Found and downloading in the background; the click shows Sparkle's window.
+                Button {
+                    Updater.shared.checkForUpdates()
+                } label: {
+                    Label("Nems \(version) is available", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accent)
+                .help("Downloading in the background. Once it's ready, a click here restarts Nems to update.")
+            }
             if let version = Updater.shared.readyVersion {
                 Button {
                     Updater.shared.installAndRelaunch()
@@ -242,7 +253,7 @@ struct StatusBarView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.accent)
-                .help("Installs the update and reopens Nems. Sessions keep running in the background.")
+                .help("Installs the update and reopens Nems with a new background server. Running commands are stopped, then restarted in their panes.")
             }
             if model.registry.isServerOutdated {
                 Button("Server is from an older build — restart sessions to update") {
