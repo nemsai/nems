@@ -4,6 +4,7 @@ import SwiftUI
 struct MainWindowView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.openWindow) private var openWindow
     @State private var dragStartWidth: Double?
     @State private var renameText = ""
     @State private var trafficLights = TrafficLightsLayout()
@@ -28,6 +29,8 @@ struct MainWindowView: View {
         .frame(minWidth: 820, minHeight: 480)
         .onAppear { model.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in model.undoManager = manager }
+        // A new or reopened tab (⌘T, a link, a restored session) takes over from Scheduled.
+        .onChange(of: model.selectedTab?.id) { ScheduledTasks.shared.isShown = false }
         .sheet(item: $model.settingsTarget) { target in
             SharedSettingsSheet(target: target)
         }
@@ -64,7 +67,9 @@ struct MainWindowView: View {
 
     private var mainColumn: some View {
         VStack(spacing: 0) {
-            if let workspace = model.selectedWorkspace {
+            if ScheduledTasks.shared.isShown {
+                ScheduledPage()
+            } else if let workspace = model.selectedWorkspace {
                 TabBarView(workspace: workspace)
                 if let tab = model.selectedTab {
                     PaneLayoutView(workspace: workspace, tab: tab)

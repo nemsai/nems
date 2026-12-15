@@ -34,6 +34,9 @@ public final class NemsServer: @unchecked Sendable {
     var sessions: [UUID: Session] = [:]
     /// iPhone and iPad access (spec 7); nil when the server keeps no data for it.
     var remote: RemoteHost?
+    /// Scheduled tasks; nil when the server keeps no data for them.
+    var scheduler: Scheduler?
+    private let scheduledDirectory: URL?
     private let remoteDirectory: URL?
     private let remotePort: UInt16?
     private let advertisesAsThisMac: Bool
@@ -60,8 +63,10 @@ public final class NemsServer: @unchecked Sendable {
         // using it would be dialled by them, and its test phones would dial the real Mac.
         advertisesAsThisMac: Bool = false,
         privateDirectory: URL? = nil,
+        scheduledDirectory: URL? = nil,
         shell: String? = nil
     ) {
+        self.scheduledDirectory = scheduledDirectory
         self.privateDirectory = privateDirectory
         self.historyIndexPath = historyIndexPath
         self.remoteDirectory = remoteDirectory
@@ -115,6 +120,11 @@ public final class NemsServer: @unchecked Sendable {
             if let remoteDirectory {
                 remote = RemoteHost(server: self, directory: remoteDirectory, defaultPort: remotePort, advertisesAsThisMac: advertisesAsThisMac)
                 remote?.start()
+            }
+            if let scheduledDirectory {
+                scheduler = Scheduler(server: self, directory: scheduledDirectory,
+                                      nemsTool: shellIntegrationDirectory?.appending(path: "bin/nems"))
+                scheduler?.start()
             }
         }
     }
@@ -194,6 +204,7 @@ public final class NemsServer: @unchecked Sendable {
             acceptSource?.cancel()
             statusTimer?.cancel()
             scrollbackTimer?.cancel()
+            scheduler?.stop()
             historyIndex?.flushNow()
             // Keep what was on screen for when the sessions are rebuilt.
             for session in sessions.values { session.scrollbackDirty = true }
@@ -251,6 +262,7 @@ public final class NemsServer: @unchecked Sendable {
             sessions[id]?.attachedClients.remove(key)
         }
         pendingAgentControl = pendingAgentControl.filter { $0.value != key }
+        scheduler?.clientDisconnected(key)
         if client.appSince != nil { remote?.appDisconnected() }
     }
 
@@ -497,6 +509,13 @@ public final class NemsServer: @unchecked Sendable {
         case .remote(let json):
             guard let message = try? JSONDecoder.nemsRemote.decode(RemoteAppMessage.self, from: json) else { return }
             remote?.handle(message, from: client)
+
+        case .scheduler(let request):
+            guard let scheduler else {
+                client.connection.send(ServerMessage.error("Scheduled tasks are off in this server"))
+                return
+            }
+            scheduler.handle(request, from: client, key: key)
         }
     }
 
@@ -1136,7 +1155,9 @@ public final class NemsServer: @unchecked Sendable {
         let shellName = (shell as NSString).lastPathComponent
         var arguments: [String]
         if let command = spec.command, !command.isEmpty {
-            arguments = [shellName, "-l", "-c", command]
+            arguments = spec.readsShellStartupFiles == true
+                ? [shellName, "-l", "-i", "-c", command]
+                : [shellName, "-l", "-c", command]
         } else {
             // A leading dash makes the shell a login shell, like Terminal.app does.
             arguments = ["-" + shellName]
@@ -1277,6 +1298,7 @@ public final class NemsServer: @unchecked Sendable {
         if session.sandbox != nil { findBlockedWrites(in: collected, of: session) }
         session.scrollbackDirty = true
         historyIndex?.append(collected, session: session.id)
+        scheduler?.output(collected, of: session.id)
         let frame = Frame.data(session: session.id, bytes: collected)
         for key in session.attachedClients {
             clients[key]?.connection.send(frame)
@@ -1301,6 +1323,36 @@ public final class NemsServer: @unchecked Sendable {
         closePaneSocket(of: session)
         dropTransientRecords(of: session)
         broadcast(.exited(id: session.id, status: code), for: session)
+        scheduler?.sessionExited(session.id, status: code)
+    }
+
+    // MARK: - Scheduled runs
+
+    /// Starts the session of a scheduled run, with nobody attached, and names it for
+    /// history search.
+    func startScheduledSession(_ spec: SessionSpec, meta: SessionMeta) throws {
+        _ = try createSession(spec)
+        historyIndex?.describe(spec.id, meta)
+    }
+
+    /// Asks a run's process and its children to end: SIGTERM (commands inherit the
+    /// server's ignored SIGHUP), then SIGKILL for whatever is left after 3 seconds.
+    func hangUpScheduledSession(_ id: UUID) {
+        guard let session = sessions[id], session.exitStatus == nil else { return }
+        let pid = session.process.pid
+        killpg(pid, SIGTERM)
+        kill(pid, SIGTERM)
+        session.process.hangUp()
+        queue.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let session = self?.sessions[id], session.exitStatus == nil else { return }
+            killpg(pid, SIGKILL)
+            kill(pid, SIGKILL)
+        }
+    }
+
+    /// Forgets a finished run's session; its output is kept by the scheduler.
+    func endScheduledSession(_ id: UUID) {
+        killSession(id)
     }
 
     private func killSession(_ id: UUID) {

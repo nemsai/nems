@@ -19,6 +19,9 @@ public enum NemsCLIMain {
         arguments.removeAll { $0 == "--json" }
         // Run by an agent's hooks, not by people: never fails, never prints.
         if arguments.first == "hook" { hook(Array(arguments.dropFirst())) }
+        // Run by the server and by Claude Code for scheduled tasks, not by people.
+        if arguments.first == "scheduled-run" { ScheduledRunCLI.run() }
+        if arguments.first == "approvals" { ScheduledApprovalsMCP.run() }
         guard let command = arguments.first, !["help", "-h", "--help"].contains(command) else {
             print(usage)
             exit(arguments.isEmpty ? 2 : 0)
@@ -280,7 +283,7 @@ public enum NemsCLIMain {
 }
 
 /// Frames over a blocking socket: the tool sends one request and waits for its answer.
-private final class BlockingFrames {
+final class BlockingFrames {
     private let fd: Int32
     private var decoder = FrameDecoder()
 

@@ -49,6 +49,12 @@ struct PTYProcess {
             // Child. The server ignores SIGPIPE; shells and their children expect the default.
             signal(SIGPIPE, SIG_DFL)
             signal(SIGCHLD, SIG_DFL)
+            // Nor does it want the server's ignored SIGHUP, or the signals its (dispatch)
+            // thread blocks: closing a pane, or stopping a scheduled run, must reach it.
+            signal(SIGHUP, SIG_DFL)
+            var none = sigset_t()
+            sigemptyset(&none)
+            sigprocmask(SIG_SETMASK, &none, nil)
             if chdir(cwd) != 0 { _ = chdir(home) }
             execve(path, &argv, &envp)
             _exit(127)

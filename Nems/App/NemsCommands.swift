@@ -68,6 +68,7 @@ struct NemsCommands: Commands {
             Button(model.isReviewPanelOpen ? "Hide Code" : "Show Code") { model.toggleReviewPanel() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
             NotesArchiveMenuItem()
+            ScheduledTasksMenuItem()
             FindEverywhereMenuItem()
         }
 
@@ -96,6 +97,10 @@ struct NemsCommands: Commands {
             Button("Hide Pane") { model.toggleHidePane() }
                 .keyboardShortcut("h", modifiers: [.command, .shift])
                 .disabled(model.selectedTab.map { $0.root.panes.count < 2 } ?? true)
+            if let pane = model.selectedTab?.focusedPaneID {
+                Button(model.scheduleMenuTitle(forPane: pane)) { model.scheduleFromPane(pane) }
+                    .disabled(model.paneContext(pane)?.pane.isTerminal != true)
+            }
             Divider()
             Menu("Focus") {
                 Button("Left") { model.focusPane(.left) }
@@ -189,6 +194,13 @@ private struct FindEverywhereMenuItem: View {
             find.isPresented ? find.dismiss() : find.present()
         }
             .keyboardShortcut("f", modifiers: [.command, .shift])
+    }
+}
+
+/// Shows the Scheduled page in the main window.
+private struct ScheduledTasksMenuItem: View {
+    var body: some View {
+        Button("Scheduled Tasks") { ScheduledTasks.shared.show() }
     }
 }
 

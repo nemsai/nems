@@ -1,7 +1,7 @@
 import Foundation
 
 /// Bumped whenever the wire format or message shapes change incompatibly.
-public let nemsProtocolVersion = 20
+public let nemsProtocolVersion = 21
 
 /// Everything needed to start a new terminal session in the server.
 public struct SessionSpec: Codable, Sendable, Equatable {
@@ -16,6 +16,9 @@ public struct SessionSpec: Codable, Sendable, Equatable {
     public var rows: UInt16
     /// Runs the session under the macOS sandbox; nil for no sandbox.
     public var sandbox: SandboxPolicy?
+    /// `command` runs in an interactive login shell, so it finds what the user's startup
+    /// files (.zshrc) put on the PATH, as typed in a pane would. Scheduled runs use it.
+    public var readsShellStartupFiles: Bool?
 
     public init(
         id: UUID,
@@ -142,6 +145,8 @@ public enum ClientMessage: Codable, Sendable, Equatable {
     /// From the app, about remote access for the iPhone and iPad: a JSON-encoded
     /// `RemoteAppMessage` (NemsRemote).
     case remote(Data)
+    /// Scheduled tasks: from the app, and from `nems approvals` in a scheduled run.
+    case scheduler(SchedulerRequest)
 }
 
 /// Control messages sent from the server to a client.
@@ -170,5 +175,7 @@ public enum ServerMessage: Codable, Sendable, Equatable {
     case sandboxBlocked(id: UUID, block: SandboxBlock)
     /// To the app, about remote access: a JSON-encoded `RemoteServerMessage` (NemsRemote).
     case remote(Data)
+    /// Scheduled tasks: their state to the app, and answers to `nems approvals`.
+    case scheduler(SchedulerEvent)
     case error(String)
 }

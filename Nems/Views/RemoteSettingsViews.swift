@@ -556,36 +556,26 @@ struct RemoteSidebarRow: View {
     @State private var remote = RemoteAccessController.shared
     @Environment(\.openSettings) private var openSettings
     @AppStorage("settings.tab") private var settingsTab = "general"
+    @State private var isHovered = false
 
     var body: some View {
         Button {
             settingsTab = "remote"
             openSettings()
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 13))
-                    .foregroundStyle(remote.connectedDevices.isEmpty ? Theme.textTertiary : Theme.done)
-                    .frame(width: 16)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(detail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                if !remote.connectedDevices.isEmpty {
-                    Circle().fill(Theme.done).frame(width: 6, height: 6)
-                }
+            SidebarCardRow(
+                icon: icon,
+                iconColor: remote.connectedDevices.isEmpty ? Theme.textTertiary : Theme.done,
+                title: title
+            ) {
+                Text(shortDetail)
+                    .foregroundStyle(remote.connectedDevices.isEmpty ? Theme.textSecondary : Theme.done)
             }
-            .padding(6)
-            .contentShape(Rectangle())
+            .background(isHovered ? Theme.hoverRow : .clear, in: RoundedRectangle(cornerRadius: 9))
         }
+        .onHover { isHovered = $0 }
         .buttonStyle(.plain)
-        .help("iPhone and iPad access")
+        .help("iPhone and iPad access: \(detail)")
     }
 
     private var icon: String {
@@ -605,6 +595,14 @@ struct RemoteSidebarRow: View {
         let isOn = remote.isEnabled || (AccountController.shared.coversThisMac && remote.isAnywhereOn)
         if !isOn { return remote.status.devices.isEmpty ? "Not set up" : "Off" }
         return remote.status.devices.isEmpty ? "Ready to pair" : "Not connected"
+    }
+
+    /// One word for the sidebar row; the full detail is in the tooltip.
+    private var shortDetail: String {
+        if !remote.connectedDevices.isEmpty { return "Connected" }
+        let isOn = remote.isEnabled || (AccountController.shared.coversThisMac && remote.isAnywhereOn)
+        if !isOn { return remote.status.devices.isEmpty ? "Set up" : "Off" }
+        return remote.status.devices.isEmpty ? "Ready" : "Away"
     }
 }
 

@@ -55,30 +55,26 @@ struct KeepAwakeRow: View {
     @AppStorage("keepAwake.lastMode") private var lastModeName = "automatic"
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: controller.isKeepingAwake ? "sun.max.fill" : "sun.max")
-                .font(.system(size: 13))
-                .foregroundStyle(controller.isKeepingAwake ? Theme.accent : Theme.textTertiary)
-                .frame(width: 16)
+        HStack(spacing: 6) {
             Menu {
                 KeepAwakeModeItems()
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Keep awake")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(controller.summary)
-                        .font(.system(size: 11))
-                        .foregroundStyle(controller.lidClosedBlocker == nil ? Theme.textSecondary : Theme.alertText)
-                        .lineLimit(1)
+                SidebarCardRow(
+                    icon: controller.isKeepingAwake ? "sun.max.fill" : "sun.max",
+                    iconColor: controller.isKeepingAwake ? Theme.accent : Theme.textTertiary,
+                    title: "Keep awake"
+                ) {
+                    if controller.lidClosedBlocker != nil {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.alertText)
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .padding(.trailing, -6)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .help(controller.lidClosedBlocker.map { "Lid closed: \($0)" } ?? "Choose how Nems keeps the Mac awake")
+            .help(controller.lidClosedBlocker.map { "Lid closed: \($0)" } ?? "Keep awake: \(controller.summary). Click to choose how")
             Toggle("Keep awake", isOn: Binding(
                 get: { controller.mode != .off },
                 set: { on in
@@ -99,7 +95,7 @@ struct KeepAwakeRow: View {
             .tint(Theme.accent)
             .labelsHidden()
         }
-        .padding(6)
+        .padding(.trailing, 6)
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import IOKit.pwr_mgt
 import Security
 
 /// The privileged helper that lets the Mac stay awake with the lid closed.
@@ -14,7 +15,9 @@ public enum PowerHelper {
     /// Name of the launchd plist inside `Contents/Library/LaunchDaemons`.
     public static let plistName = "dev.nems.power-helper.plist"
     /// Bumped when the protocol changes, so the app can re-register an old helper.
-    public static let version = 1
+    public static let version = 2
+    /// Who the wakes Nems schedules belong to, so it replaces only its own.
+    public static let wakeOwner = "dev.nems.scheduled-tasks"
 }
 
 /// What the app may ask the helper.
@@ -23,6 +26,9 @@ public protocol PowerHelperProtocol {
     /// Turns lid-closed sleep prevention on or off. Replies whether it worked, and why not.
     func setSleepDisabled(_ disabled: Bool, reply: @escaping @Sendable (Bool, String?) -> Void)
     func version(reply: @escaping @Sendable (Int) -> Void)
+    /// Replaces the wakes Nems scheduled with these (seconds since 1970, comma-separated),
+    /// for scheduled tasks. Since version 2.
+    func scheduleWakes(_ dates: String, reply: @escaping @Sendable (Bool) -> Void)
 }
 
 /// Entry point for `Nems --power-helper`, run by launchd as root.
@@ -102,6 +108,30 @@ final class HelperService: NSObject, PowerHelperProtocol, @unchecked Sendable {
 
     func version(reply: @escaping @Sendable (Int) -> Void) {
         reply(PowerHelper.version)
+    }
+
+    func scheduleWakes(_ dates: String, reply: @escaping @Sendable (Bool) -> Void) {
+        let wanted = dates.split(separator: ",").compactMap { Double($0) }.map { Date(timeIntervalSince1970: $0) }
+            .filter { $0 > Date() }
+        reply(Self.replaceWakes(with: wanted))
+    }
+
+    /// Cancels the wakes Nems set before, then sets `dates`.
+    static func replaceWakes(with dates: [Date]) -> Bool {
+        let owner = PowerHelper.wakeOwner as CFString
+        if let events = IOPMCopyScheduledPowerEvents()?.takeRetainedValue() as? [[String: Any]] {
+            for event in events where (event[kIOPMPowerEventAppNameKey] as? String) == PowerHelper.wakeOwner {
+                guard let time = event[kIOPMPowerEventTimeKey] as? Date,
+                      let type = event[kIOPMPowerEventTypeKey] as? String else { continue }
+                IOPMCancelScheduledPowerEvent(time as CFDate, owner, type as CFString)
+            }
+        }
+        var ok = true
+        for date in dates {
+            let result = IOPMSchedulePowerEvent(date as CFDate, owner, kIOPMAutoWake as CFString)
+            if result != kIOReturnSuccess { ok = false }
+        }
+        return ok
     }
 
     /// Runs `pmset -a disablesleep 0|1`.

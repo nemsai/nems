@@ -124,7 +124,7 @@ public enum AgentFeedReader {
         return items
     }
 
-    static func claudeTool(_ name: String, input: [String: Any], directory: String?) -> RemoteFeedItem.Content {
+    public static func claudeTool(_ name: String, input: [String: Any], directory: String?) -> RemoteFeedItem.Content {
         func string(_ key: String) -> String? { (input[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
         let path = string("file_path").map { relative($0, to: directory) }
         switch name {

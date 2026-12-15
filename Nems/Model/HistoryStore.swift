@@ -137,6 +137,14 @@ final class HistoryStore {
         return best(in: shellHistory)?.command
     }
 
+    /// The workspace's commands, newest first: those run in `directory` when there are
+    /// any, else all of them.
+    func recentCommands(workspace: UUID, directory: String?, limit: Int) -> [HistoryEntry] {
+        let all = (entries[workspace] ?? [:]).values.sorted { $0.lastRun > $1.lastRun }
+        let here = directory.map { folder in all.filter { $0.directories[folder] != nil } } ?? []
+        return Array((here.isEmpty ? all : here).prefix(limit))
+    }
+
     /// Fuzzy search over every workspace, ranked by match, recency, frequency and folder;
     /// commands from `workspace` rank higher.
     func search(_ query: String, workspace: UUID?, directory: String?, limit: Int = 60) -> [HistoryMatch] {

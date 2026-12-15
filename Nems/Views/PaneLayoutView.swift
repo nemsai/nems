@@ -478,6 +478,11 @@ private struct PaneHeader: View {
                     .disabled(tab.root.panes.count < 2)
                 Button("Hide Pane") { model.hidePane(pane.id) }
                     .disabled(!model.canHidePane(pane.id))
+                Button {
+                    model.scheduleFromPane(pane.id)
+                } label: {
+                    Label(model.scheduleMenuTitle(forPane: pane.id), systemImage: "clock")
+                }
                 Divider()
                 Toggle("Sandboxed", isOn: Binding(
                     get: { terminal.spec.sandbox != nil },

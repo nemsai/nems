@@ -29,7 +29,8 @@ public enum NemsServerMain {
             // A copy with its own data leaves the real one's port and Bonjour name alone.
             remotePort: isCopy ? nil : PairingInvitation.defaultPort,
             advertisesAsThisMac: !isCopy,
-            privateDirectory: NemsPaths.dataDirectory
+            privateDirectory: NemsPaths.dataDirectory,
+            scheduledDirectory: NemsPaths.dataDirectory.appending(path: "scheduled", directoryHint: .isDirectory)
         )
         do {
             try server.start()

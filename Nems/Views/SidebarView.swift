@@ -160,23 +160,50 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 2) {
             Divider().overlay(Theme.border)
                 .padding(.bottom, 8)
-            KeepAwakeRow()
+            ScheduledSidebarRow()
             RemoteSidebarRow()
-            SettingsLink {
-                HStack(spacing: 10) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.textTertiary)
-                    Text("Settings")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                }
-                .padding(6)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            KeepAwakeRow()
+            SettingsSidebarRow()
         }
+    }
+}
+
+/// One line of the sidebar's footer: icon, title, and a short value on the right.
+struct SidebarCardRow<Trailing: View>: View {
+    let icon: String
+    var iconColor: Color = Theme.textTertiary
+    let title: String
+    var isBold = false
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13))
+                .foregroundStyle(iconColor)
+                .frame(width: 16)
+            Text(title)
+                .font(.system(size: 13, weight: isBold ? .semibold : .regular))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            trailing
+                .font(.system(size: 12))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 30)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Settings, the footer's last row.
+private struct SettingsSidebarRow: View {
+    var body: some View {
+        SettingsLink {
+            SidebarCardRow(icon: "gearshape", title: "Settings") { EmptyView() }
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -202,7 +229,8 @@ struct WorkspaceRow: View {
     @State private var draftName = ""
     @FocusState private var isEditing: Bool
 
-    private var isSelected: Bool { model.selectedWorkspace?.id == workspace.id }
+    /// The Scheduled page, while shown, is the sidebar's selection instead.
+    private var isSelected: Bool { model.selectedWorkspace?.id == workspace.id && !ScheduledTasks.shared.isShown }
 
     /// ⌥⌘1–⌥⌘9, shown while ⌘ is held (`ShortcutHints`).
     private var shortcutNumber: Int? {
@@ -519,19 +547,22 @@ struct AgentsPanel: View {
 
     var body: some View {
         let entries = model.agentEntries
+        // Scheduled runs behave like agents: they show here with a clock while they run.
+        let runs = ScheduledTasks.shared.activeRuns
+        let count = entries.count + runs.count
         VStack(alignment: .leading, spacing: 4) {
             divider
                 .padding(.bottom, 2)
             HStack {
                 SectionLabel("Agents")
                 Spacer()
-                Text(entries.count == 1 ? "1 agent" : "\(entries.count) agents")
+                Text(count == 1 ? "1 agent" : "\(count) agents")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textSecondary)
             }
             .padding(.horizontal, 6)
             .padding(.bottom, 4)
-            if entries.isEmpty {
+            if count == 0 {
                 Text("Agents like Claude Code show up here while they run.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
@@ -541,13 +572,17 @@ struct AgentsPanel: View {
                 // Grows with its rows up to a cap, then scrolls, so workspaces keep room.
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
+                        ForEach(runs) { run in
+                            ScheduledRunAgentRow(run: run)
+                        }
                         let groups = entries.groupedByState
                         ForEach(groups) { group in
                             AgentGroupHeader(group: group)
                                 .padding(.horizontal, 8)
-                                .padding(.top, group.state == groups.first?.state ? 0 : 8)
+                                .padding(.top, group.state == groups.first?.state && runs.isEmpty ? 0 : 8)
                             ForEach(group.entries) { entry in
-                                AgentRow(entry: entry, isCurrent: entry.paneID == model.focusedPaneID)
+                                // The Scheduled page, while shown, is the sidebar's selection instead.
+                                AgentRow(entry: entry, isCurrent: entry.paneID == model.focusedPaneID && !ScheduledTasks.shared.isShown)
                             }
                         }
                     }

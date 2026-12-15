@@ -287,6 +287,7 @@ final class TerminalRegistry {
             serverPID = pid
             serverProtocolVersion = version
             RemoteAccessController.shared.serverConnected()
+            ScheduledTasks.shared.connected()
 
         case .sessions(let sessions):
             serverSessionCount = sessions.filter(\.isRunning).count
@@ -356,6 +357,9 @@ final class TerminalRegistry {
 
         case .shellCommand(let id, let command):
             onShellCommand?(id, command)
+
+        case .scheduler(let event):
+            ScheduledTasks.shared.handle(event)
 
         case .historyResults(let requestID, let hits):
             FindEverywhere.shared.received(requestID: requestID, hits: hits)

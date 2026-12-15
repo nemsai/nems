@@ -105,7 +105,20 @@ extension AgentNotifier: UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard let value = response.notification.request.content.userInfo["pane"] as? String,
+        let userInfo = response.notification.request.content.userInfo
+        if userInfo["scheduledRun"] != nil {
+            let action = response.actionIdentifier
+            // Only plain values cross to the main actor.
+            let run = userInfo["scheduledRun"] as? String
+            let task = userInfo["scheduledTask"] as? String
+            await MainActor.run {
+                var info: [AnyHashable: Any] = ["scheduledRun": run as Any]
+                if let task { info["scheduledTask"] = task }
+                ScheduledRunNotifier.shared.respond(action: action, userInfo: info)
+            }
+            return
+        }
+        guard let value = userInfo["pane"] as? String,
               let pane = UUID(uuidString: value) else { return }
         await MainActor.run {
             AgentNotifier.shared.onOpenPane?(pane)

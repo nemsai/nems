@@ -869,6 +869,8 @@ final class RemoteHost: @unchecked Sendable {
         weekStats.agentStateChanged(of: id, to: new?.state)
         // A status read from the Mac's screen reaches no phone as `agentStatus`.
         isOverviewDirty = true
+        // A scheduled run alerts by its task's own setting (`scheduledRunAlert`).
+        if server.scheduler?.isRun(id) == true { return }
         guard store.config.isAnywhereOn, relay.isConnected, let new, new.state != old?.state else { return }
         let category: PushAlert.Category
         switch new.state {
@@ -889,6 +891,25 @@ final class RemoteHost: @unchecked Sendable {
         let pane = describePane(id)
         let body = new.message.map { "\($0)\n\(pane)" } ?? pane
         let alert = PushAlert(category: category, title: title, body: body, macID: store.config.macID, paneID: id.uuidString)
+        for device in targets { relay.push(alert, to: device) }
+    }
+
+    /// A scheduled run failed or waits for the user: the same alert as on the Mac, to every
+    /// paired device that wants "needs you" alerts (no phone shows scheduled runs live).
+    func scheduledRunAlert(_ run: ScheduledRun) {
+        guard store.config.isAnywhereOn, relay.isConnected else { return }
+        let category: PushAlert.Category = run.outcome == .succeeded ? .done : .needsYou
+        let targets = store.devices.filter { ($0.notifications ?? RemoteNotificationPreferences()).wants(category) }
+        Self.logPush("scheduled run \(run.outcome.rawValue): \(targets.count) device(s) to alert")
+        guard !targets.isEmpty else { return }
+        let title: String = switch run.outcome {
+        case .needsYou: "\(run.taskName) needs you"
+        case .succeeded: "\(run.taskName) finished"
+        case .stopped: "\(run.taskName) stopped"
+        default: "\(run.taskName) failed"
+        }
+        let body = run.question ?? run.summary ?? "Scheduled task"
+        let alert = PushAlert(category: category, title: title, body: body, macID: store.config.macID)
         for device in targets { relay.push(alert, to: device) }
     }
 

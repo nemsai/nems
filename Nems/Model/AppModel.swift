@@ -221,8 +221,10 @@ final class AppModel {
 
     private func agentStatusChanged(_ id: UUID, from old: AgentStatus?, to new: AgentStatus?) {
         AgentControl.shared.statusChanged(id, from: old, to: new)
-        trackAgent(from: old, to: new)
         let location = location(ofPane: id)
+        // A scheduled run's agent: the task's own Notify setting decides its alerts.
+        if location == nil, ScheduledTasks.shared.run(id) != nil { return }
+        trackAgent(from: old, to: new)
         let workspace = location.map { state.workspaces[$0.workspace] }
         let tab = location.map { state.workspaces[$0.workspace].tabs[$0.tab] }
         let isOnScreen = tab.map { tab in
@@ -1438,6 +1440,8 @@ final class AppModel {
     /// pane fills the tab.
     func revealPane(_ paneID: UUID) {
         guard let location = location(ofPane: paneID) else { return }
+        // The pane takes the Scheduled page's place, even when it's in the tab already shown.
+        ScheduledTasks.shared.isShown = false
         state.selectedWorkspaceID = state.workspaces[location.workspace].id
         state.workspaces[location.workspace].selectedTabID = state.workspaces[location.workspace].tabs[location.tab].id
         state.workspaces[location.workspace].tabs[location.tab].focusedPaneID = paneID
@@ -1453,6 +1457,13 @@ final class AppModel {
             openMainWindow?()
         }
         focusSelectedPaneSoon()
+    }
+
+    /// Where a workspace's work happens: the folder of its first tab's first pane (where
+    /// that shell is now, if it's running), else the workspace's own folder.
+    func folder(ofWorkspace workspace: Workspace) -> String {
+        guard let pane = workspace.tabs.first?.root.panes.first else { return workspace.path }
+        return registry.existingTerminal(pane.id)?.currentDirectory ?? pane.workingDirectory
     }
 
     /// The pane the user is looking at, to mark it in lists.
@@ -1523,6 +1534,7 @@ final class AppModel {
     }
 
     func selectWorkspace(_ id: UUID) {
+        ScheduledTasks.shared.isShown = false
         state.selectedWorkspaceID = id
         focusSelectedPaneSoon()
     }
@@ -1700,6 +1712,7 @@ final class AppModel {
 
     func selectTab(_ id: UUID) {
         guard let location = location(ofTab: id) else { return }
+        ScheduledTasks.shared.isShown = false
         state.selectedWorkspaceID = state.workspaces[location.workspace].id
         state.workspaces[location.workspace].selectedTabID = id
         focusSelectedPaneSoon()

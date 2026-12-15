@@ -41,7 +41,7 @@ let package = Package(
         ),
         // The licences travel with the code into both apps.
         .target(name: "NemsPairing", dependencies: ["NemsRemote", "CNemsSPAKE2"], resources: [.copy("Resources/BORINGSSL-LICENSE.txt"), .copy("Resources/FIAT-LICENSE.txt")]),
-        .target(name: "NemsServer", dependencies: ["NemsProtocol", "NemsAgents", "NemsRemote", "NemsPairing"]),
+        .target(name: "NemsServer", dependencies: ["NemsProtocol", "NemsAgents", "NemsRemote", "NemsPairing", "NemsPowerHelper"]),
         // Root helper for keeping the Mac awake with the lid closed (`pmset disablesleep`).
         .target(name: "NemsPowerHelper"),
         .testTarget(
