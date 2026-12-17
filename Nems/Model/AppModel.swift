@@ -984,6 +984,8 @@ final class AppModel {
         guard let tab = selectedTab else { return }
         if tab.root.pane(tab.focusedPaneID)?.isBrowser == true {
             browser(forPane: tab.focusedPaneID)?.startFind()
+        } else if tab.root.pane(tab.focusedPaneID)?.isTasksBoard == true {
+            NotificationCenter.default.post(name: .nemsFocusTaskSearch, object: tab.focusedPaneID)
         } else {
             focusedTerminal?.startSearch()
         }
@@ -1328,6 +1330,7 @@ final class AppModel {
 
     /// What a pane's terminal calls itself, else its program.
     func paneTitle(_ id: UUID) -> String {
+        if let board = tasksBoardTitle(id) { return board }
         if let browser = browserTitle(id) { return browser }
         if let simulator = simulatorTitle(id) { return simulator }
         return terminalTitle(id, running: paneContext(id)?.pane.running)
@@ -1337,6 +1340,7 @@ final class AppModel {
     func title(for tab: TerminalTab) -> String {
         if let custom = tab.customTitle, !custom.isEmpty { return custom }
         let pane = tab.root.pane(tab.focusedPaneID)
+        if pane?.isTasksBoard == true, let board = tasksBoardTitle(tab.focusedPaneID) { return board }
         if pane?.isBrowser == true, let browser = browserTitle(tab.focusedPaneID) { return browser }
         if pane?.isSimulator == true, let simulator = simulatorTitle(tab.focusedPaneID) { return simulator }
         return terminalTitle(tab.focusedPaneID, running: pane?.running)
@@ -2058,7 +2062,9 @@ final class AppModel {
 
     /// Ends what runs in a pane that closes: its session, or its web page.
     private func endPane(_ pane: Pane) {
-        if pane.isBrowser {
+        if pane.isTasksBoard {
+            // Nothing runs in a board.
+        } else if pane.isBrowser {
             BrowserRegistry.shared.close(pane.id)
         } else if pane.isSimulator {
             // The simulator keeps running: only this view of it goes.
@@ -2241,6 +2247,7 @@ final class AppModel {
                 BrowserRegistry.shared.existing(tab.focusedPaneID)?.focus()
                 return
             }
+            if let tab = self.selectedTab, tab.root.pane(tab.focusedPaneID)?.isTasksBoard == true { return }
             if let tab = self.selectedTab, tab.root.pane(tab.focusedPaneID)?.isSimulator == true {
                 SimulatorRegistry.shared.existing(tab.focusedPaneID)?.focus()
                 return

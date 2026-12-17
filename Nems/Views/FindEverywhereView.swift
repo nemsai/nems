@@ -4,7 +4,7 @@ import NemsAgents
 import NemsProtocol
 
 /// ⌘⇧F: a panel over the window that searches every session's output and commands, the
-/// command history and notes. ↑↓ move · ↩ jump to the tab while it is open (a command
+/// command history, notes and tasks. ↑↓ move · ↩ jump to the tab while it is open (a command
 /// goes on your prompt) · ⇥ next filter · esc close.
 struct FindPanel: View {
     @Environment(AppModel.self) private var model
@@ -18,6 +18,8 @@ struct FindPanel: View {
         case session(FindEverywhere.SessionGroup)
         case output(FindEverywhere.SessionGroup, HistoryHit)
         case note(FindEverywhere.NoteHit)
+        case task(TaskSummary)
+        case epic(TaskEpic)
 
         var id: String {
             switch self {
@@ -25,6 +27,8 @@ struct FindPanel: View {
             case .session(let group): "s:" + group.id.uuidString
             case .output(_, let hit): "o:\(hit.id)"
             case .note(let note): "n:" + note.id.uuidString
+            case .task(let task): "t:" + task.id
+            case .epic(let epic): "e:" + epic.id
             }
         }
     }
@@ -37,6 +41,7 @@ struct FindPanel: View {
             (.commands, "Commands", find.commands.map(Item.command)),
             (.output, "Output", find.outputHits.map { Item.output($0.group, $0.hit) }),
             (.notes, "Notes", find.notes.map(Item.note)),
+            (.tasks, "Tasks", find.epics.map(Item.epic) + find.tasks.map(Item.task)),
         ]
         return all
             .filter { find.kind == .everything || find.kind == $0.0 }
@@ -91,7 +96,7 @@ struct FindPanel: View {
                 .foregroundStyle(Theme.textSecondary)
             HistorySearchField(
                 text: $find.query,
-                placeholder: "Search commands, agent sessions, output and notes",
+                placeholder: "Search commands, agent sessions, output, notes and tasks",
                 font: .systemFont(ofSize: 17),
                 onMove: move,
                 onSubmit: { secondary in activate(secondary: secondary) },
@@ -210,6 +215,7 @@ struct FindPanel: View {
         case .commands: find.commands.count
         case .output: find.outputHits.count
         case .notes: find.notes.count
+        case .tasks: find.epics.count + find.tasks.count
         }
     }
 
@@ -220,7 +226,7 @@ struct FindPanel: View {
     private var results: some View {
         if find.query.trimmingCharacters(in: .whitespaces).isEmpty {
             placeholder(title: "Search everything you ran or saw",
-                        detail: "Commands, agent sessions, terminal output and notes of every workspace. Parts of words and paths match: “redir” finds redirect.ts.")
+                        detail: "Commands, agent sessions, terminal output, notes and tasks of every workspace. Parts of words and paths match: “redir” finds redirect.ts.")
         } else if visibleItems.isEmpty && !find.isSearching {
             placeholder(title: "No results for “\(find.query)”", detail: "Try fewer words, another filter, or a longer time range.")
         } else {
@@ -305,6 +311,8 @@ struct FindPanel: View {
         case .session: "terminal"
         case .output: "text.alignleft"
         case .note: "doc.text"
+        case .task: "checklist"
+        case .epic: TaskEpic.icon
         }
         return Image(systemName: symbol)
             .font(.system(size: 10, weight: .semibold))
@@ -351,6 +359,26 @@ struct FindPanel: View {
             Text("\(note.workspace) › \(note.tabTitle)\(note.isArchived ? " · archived" : "")")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
+        case .task(let task):
+            HStack(spacing: 6) {
+                Text(task.key).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.textSecondary)
+                Text(highlighted(task.title)).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+            }
+            HStack(spacing: 6) {
+                TaskStatusRing(status: task.status, size: 10)
+                Text([TasksModel.shared.project(task.projectID)?.name, task.status.label, task.isBlocked ? "blocked" : task.isReady ? "ready" : nil]
+                    .compactMap { $0 }.joined(separator: " · "))
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.textSecondary)
+        case .epic(let epic):
+            HStack(spacing: 6) {
+                Text("Epic").font(.system(size: 11.5)).foregroundStyle(TaskColors.epicText)
+                Text(highlighted(epic.name)).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+            }
+            Text([TasksModel.shared.project(epic.projectID)?.name, epic.progressLabel].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 
@@ -360,6 +388,8 @@ struct FindPanel: View {
         case .session(let group): group.latest
         case .output(_, let hit): hit.at
         case .note(let note): note.date
+        case .task(let task): task.updatedAt
+        case .epic(let epic): epic.updatedAt
         }
     }
 
@@ -429,6 +459,24 @@ struct FindPanel: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 3)
+        case .task(let task):
+            HStack(spacing: 7) {
+                TaskStatusRing(status: task.status, size: 12)
+                Text("\(task.key) \(task.title)").font(.system(size: 13, weight: .semibold)).lineLimit(2)
+            }
+            Text([TasksModel.shared.project(task.projectID)?.name, task.status.label, "updated \(Self.shortDate(task.updatedAt))"].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, 3)
+        case .epic(let epic):
+            HStack(spacing: 7) {
+                Image(systemName: TaskEpic.icon).foregroundStyle(TaskColors.epicText)
+                Text(epic.name).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+            }
+            Text([TasksModel.shared.project(epic.projectID)?.name, "epic", epic.progressLabel].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, 3)
         }
     }
 
@@ -464,6 +512,33 @@ struct FindPanel: View {
                 .font(.system(size: 13))
                 .textSelection(.enabled)
                 .padding(16)
+        case .task(let task):
+            VStack(alignment: .leading, spacing: 8) {
+                if task.isBlocked {
+                    TaskChip(icon: "lock", text: "Blocked by \(task.blockedBy.map(\.key).joined(separator: ", "))", style: .blocked)
+                }
+                Text(highlighted(task.title))
+                    .font(.system(size: 13))
+                    .textSelection(.enabled)
+            }
+            .padding(16)
+        case .epic(let epic):
+            VStack(alignment: .leading, spacing: 10) {
+                EpicProgressBar(epic: epic).frame(maxWidth: 240)
+                if !epic.description.isEmpty {
+                    Text(highlighted(epic.description))
+                        .font(.system(size: 13))
+                        .textSelection(.enabled)
+                }
+                ForEach(TasksModel.shared.tasks(inEpic: epic.id).prefix(12)) { task in
+                    HStack(spacing: 6) {
+                        TaskStatusRing(status: task.status, size: 10)
+                        Text(task.key).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.textSecondary)
+                        Text(task.title).font(.system(size: 12)).lineLimit(1)
+                    }
+                }
+            }
+            .padding(16)
         }
     }
 
@@ -501,6 +576,12 @@ struct FindPanel: View {
             case .note:
                 primaryButton("Open note", key: "↩") { activate(secondary: false) }
                 secondaryButton("Copy", key: "⌘C") { copy(item) }
+            case .task:
+                primaryButton("Open task", key: "↩") { activate(secondary: false) }
+                secondaryButton("Copy key", key: "⌘C") { copy(item) }
+            case .epic:
+                primaryButton("Open epic", key: "↩") { activate(secondary: false) }
+                secondaryButton("Copy name", key: "⌘C") { copy(item) }
             }
         }
     }
@@ -604,6 +685,12 @@ struct FindPanel: View {
                 model.selectTab(note.id)
                 if !model.isNotePanelOpen { model.toggleNotePanel() }
             }
+        case .task(let task):
+            find.dismiss()
+            find.open(task)
+        case .epic(let epic):
+            find.dismiss()
+            find.open(epic)
         }
     }
 
@@ -613,6 +700,8 @@ struct FindPanel: View {
         case .session(let group): group.hits.last?.text ?? ""
         case .output(_, let hit): hit.text
         case .note(let note): note.line
+        case .task(let task): task.key
+        case .epic(let epic): epic.name
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

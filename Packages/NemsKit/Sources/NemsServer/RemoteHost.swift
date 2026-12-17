@@ -659,6 +659,9 @@ final class RemoteHost: @unchecked Sendable {
         case .feedChanges(let id, let known):
             answerFeed(envelope, pane: id, known: known, to: peer)
 
+        case .feedImage(let id, let itemID):
+            answerFeedImage(envelope, pane: id, itemID: itemID, to: peer)
+
         case .relayAccess:
             guard let config = store.config.relay, let hostID = config.hostID, relay.isConnected else {
                 respond(envelope.id, .unavailable("Your computer can't be reached from anywhere right now."), to: peer)
@@ -759,30 +762,64 @@ final class RemoteHost: @unchecked Sendable {
 
     /// A pane's feed, read from its agent's log: all of it, or the changes from what the
     /// device has (`known`) when they line up.
-    private func answerFeed(_ envelope: RemoteRequestEnvelope, pane id: UUID, known: RemoteFeedKnown?, to peer: Peer) {
+    /// Where a pane's agent keeps its log, or the answer saying why there's none.
+    private struct FeedSource {
+        var agent: String
+        var directory: String?
+        var startedAt: Date
+        var transcript: String?
+
+        /// The log the agent's hooks named, else the newest in its folder. Reads the disk:
+        /// off the server queue.
+        func file() -> URL? {
+            let named = transcript.map { URL(filePath: $0) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+            return named ?? AgentSessionLog.file(agent: agent, directory: directory, startedAt: startedAt, seenAt: Date())
+        }
+    }
+
+    /// Answers the request itself when there's no log to read.
+    private func feedSource(of id: UUID, answering envelope: RemoteRequestEnvelope, to peer: Peer) -> FeedSource? {
         guard let session = server.sessions[id] else {
             respond(envelope.id, .failure("This pane isn't running on the computer."), to: peer)
-            return
+            return nil
         }
         guard let agent = session.detectedAgent
                 ?? session.remoteAgent.flatMap({ AgentCatalog.canonicalID($0.app ?? $0.agent) }) else {
             respond(envelope.id, .unavailable("No agent is running in this pane."), to: peer)
-            return
+            return nil
         }
         guard agent == "claude" || agent == "codex" || agent == "grok" else {
             respond(envelope.id, .unavailable("The transcript works with Claude Code, Codex and Grok for now. Use Terminal to see this agent."), to: peer)
-            return
+            return nil
         }
-        let directory = session.currentDirectory ?? session.pendingCommand?.directory ?? session.spec.workingDirectory
-        let startedAt = session.pendingCommand?.startedAt ?? session.startedAt
-        let transcript = session.agentTranscript
+        return FeedSource(
+            agent: agent,
+            directory: session.currentDirectory ?? session.pendingCommand?.directory ?? session.spec.workingDirectory,
+            startedAt: session.pendingCommand?.startedAt ?? session.startedAt,
+            transcript: session.agentTranscript)
+    }
+
+    /// A picture from the pane's feed (`feedImage`), read from the agent's log.
+    private func answerFeedImage(_ envelope: RemoteRequestEnvelope, pane id: UUID, itemID: String, to peer: Peer) {
+        guard let source = feedSource(of: id, answering: envelope, to: peer) else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let data = source.file().flatMap { AgentFeedReader.image(itemID: itemID, fromFileAt: $0, agent: source.agent) }
+            self?.queue.async { [weak self] in
+                guard let self, !peer.isClosed else { return }
+                self.respond(envelope.id, data.map { .asset($0) } ?? .failure("This picture isn't in the agent's log anymore."), to: peer)
+            }
+        }
+    }
+
+    private func answerFeed(_ envelope: RemoteRequestEnvelope, pane id: UUID, known: RemoteFeedKnown?, to peer: Peer) {
+        guard let source = feedSource(of: id, answering: envelope, to: peer) else { return }
+        let agent = source.agent
+        let directory = source.directory
         let route = Self.route(of: peer)
         // Reading the log is off the server queue; the answer is sealed back on it.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let started = DispatchTime.now()
-            // The log the agent's hooks named, else the newest in its folder.
-            let named = transcript.map { URL(filePath: $0) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-            let file = named ?? AgentSessionLog.file(agent: agent, directory: directory, startedAt: startedAt, seenAt: Date())
+            let file = source.file()
             let items = file.map { AgentFeedReader.feed(fromFileAt: $0, agent: agent, directory: directory) } ?? []
             let read = Self.milliseconds(since: started)
             let logSize = file.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0

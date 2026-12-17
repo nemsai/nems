@@ -76,7 +76,7 @@ struct HiddenPaneFold: View {
         }
         .help("\(title) is hidden. Click to show it (⌘⇧H).")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(pane.isTerminal ? "Hidden pane \(title), \(HiddenPaneColors.description(state))" : "Hidden \(pane.isBrowser ? "browser" : "simulator") pane \(title)")
+        .accessibilityLabel(pane.isTerminal ? "Hidden pane \(title), \(HiddenPaneColors.description(state))" : "Hidden \(pane.isBrowser ? "browser" : pane.isTasksBoard ? "tasks" : "simulator") pane \(title)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { model.showPane(pane.id) }
     }
@@ -85,7 +85,9 @@ struct HiddenPaneFold: View {
 
     /// A browser or simulator pane has no output to count: its kind stands in for the dot.
     @ViewBuilder private func marker(_ state: HiddenPaneState) -> some View {
-        if pane.isBrowser {
+        if pane.isTasksBoard {
+            Image(systemName: "checklist").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+        } else if pane.isBrowser {
             Image(systemName: "globe").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
         } else if pane.isSimulator {
             Image(systemName: "iphone").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
@@ -102,6 +104,7 @@ struct HiddenPaneFold: View {
             return url.map { $0.replacingOccurrences(of: #"^https?://"#, with: "", options: .regularExpression) }
         }
         if pane.isSimulator { return pane.simulator?.name }
+        if pane.isTasksBoard { return "Tasks" }
         return HiddenPaneMonitor.shared.activity[pane.id]?.lastLine
     }
 

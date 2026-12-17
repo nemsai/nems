@@ -33,20 +33,37 @@ enum NemsMCPServer {
         func result(_ value: Any) -> [String: Any] { ["jsonrpc": "2.0", "id": id, "result": value] }
         switch method {
         case "initialize":
+            TasksMCP.clientName = (params["clientInfo"] as? [String: Any])?["name"] as? String
             return result([
                 "protocolVersion": (params["protocolVersion"] as? String) ?? protocolVersion,
-                "capabilities": ["tools": [String: Any]()],
+                "capabilities": ["tools": [String: Any](), "resources": [String: Any]()],
                 "serverInfo": ["name": "nems", "version": "1.0"],
-                "instructions": "Drive the browser pane of your Nems tab: browser_open a URL, browser_snapshot to read the page with element refs (e1, e2…), then browser_click / browser_type / browser_press with those refs. For iOS apps: sim_open shows a simulator in your tab, and sim_device gives its UDID for Xcode's DeviceInteraction tools.",
+                "instructions": "Drive the browser pane of your Nems tab: browser_open a URL, browser_snapshot to read the page with element refs (e1, e2…), then browser_click / browser_type / browser_press with those refs. For iOS apps: sim_open shows a simulator in your tab, and sim_device gives its UDID for Xcode's DeviceInteraction tools. Tasks: tasks_get reads a task (NEMS-19); set it in_progress with tasks_update when you start and in_review or done when you finish, leave a one-line tasks_comment, and create follow-ups with tasks_create instead of TODOs in code, in the same epic as the task you're on.",
             ])
         case "ping":
             return result([String: Any]())
         case "tools/list":
-            return result(["tools": tools])
+            // "Not see tasks" in Settings › Tasks: no task tools at all.
+            return result(["tools": tools + (TasksMCP.isHidden() ? [] : TasksMCP.tools)])
         case "tools/call":
             let name = params["name"] as? String ?? ""
             let arguments = params["arguments"] as? [String: Any] ?? [:]
+            if TasksMCP.handles(name) { return result(TasksMCP.call(name, arguments)) }
             return result(call(name, arguments))
+        case "resources/list":
+            return result(["resources": TasksMCP.isHidden() ? [] : TasksMCP.listResources()])
+        case "resources/templates/list":
+            return result(["resourceTemplates": [
+                ["uriTemplate": "nems://task/{key}", "name": "A task", "mimeType": "text/markdown"],
+                ["uriTemplate": "nems://project/{key}", "name": "A project", "mimeType": "text/markdown"],
+            ]])
+        case "resources/read":
+            let uri = params["uri"] as? String ?? ""
+            do {
+                return result(["contents": [["uri": uri, "mimeType": "text/markdown", "text": try TasksMCP.readResource(uri)]]])
+            } catch {
+                return ["jsonrpc": "2.0", "id": id, "error": ["code": -32002, "message": "\(error)"]]
+            }
         default:
             return ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found: \(method)"]]
         }

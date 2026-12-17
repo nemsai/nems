@@ -162,7 +162,7 @@ struct ClaudeStreamFormatter {
             return String((text.split(separator: "\n").first.map(String.init) ?? name).prefix(200))
         case .approval(let title, _, _):
             return title
-        case .unknown:
+        case .image, .unknown:
             return name
         }
     }

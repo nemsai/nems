@@ -184,7 +184,7 @@ final class AgentControl {
 
     /// The agent started with its task as the first prompt, for the agents that take one
     /// on the command line; others get it as their argument.
-    private static func command(agent: String, prompt: String) -> String {
+    static func command(agent: String, prompt: String) -> String {
         let quoted = shellQuoted(prompt)
         switch AgentCatalog.canonicalID(agent) ?? agent {
         case "gemini": return "\(agent) -i \(quoted)"

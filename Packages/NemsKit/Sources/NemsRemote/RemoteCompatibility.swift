@@ -136,13 +136,15 @@ public struct RemoteFeature: RawRepresentable, Hashable, Codable, Sendable, Cust
     public static let browserMirror = RemoteFeature("browserMirror")
     /// `RemoteWorkspace.iconID` and `workspaceIcon`: workspaces' own icons.
     public static let workspaceIcons = RemoteFeature("workspaceIcons")
+    /// `RemoteFeedItem.Content.image` and `feedImage`: pictures in the feed.
+    public static let feedImages = RemoteFeature("feedImages")
 
     /// What every Mac could do before Macs listed their features (protocol version 1).
     public static let baseline: Set<RemoteFeature> = [.terminals, .search, .notes, .code, .tabs, .panes, .keepAwake]
 
     /// What a Mac built from this source offers. Add a feature here once the Mac answers
     /// its requests for real.
-    public static let offeredByThisBuild: Set<RemoteFeature> = baseline.union([.editNotes, .noteImages, .commit, .commitMessage, .feed, .pasteImage, .notificationSettings, .push, .relayAccess, .browser, .browserFit, .terminalFlow, .feedChanges, .webTunnel, .browserMirror, .certificateTrust, .workspaceIcons])
+    public static let offeredByThisBuild: Set<RemoteFeature> = baseline.union([.editNotes, .noteImages, .commit, .commitMessage, .feed, .pasteImage, .notificationSettings, .push, .relayAccess, .browser, .browserFit, .terminalFlow, .feedChanges, .webTunnel, .browserMirror, .certificateTrust, .workspaceIcons, .feedImages])
 }
 
 extension RemoteRequest {
@@ -156,6 +158,7 @@ extension RemoteRequest {
         case .changes, .diff, .listFiles, .readFile: .code
         case .feed: .feed
         case .feedChanges: .feedChanges
+        case .feedImage: .feedImages
         case .newTab, .closeTab: .tabs
         case .splitPane, .closePane: .panes
         case .setKeepAwake: .keepAwake

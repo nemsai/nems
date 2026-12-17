@@ -258,9 +258,7 @@ struct TabBarView: View {
             // sit level with the tab titles (the tabs are on the bar's bottom edge).
             if isOverflowing { newTabButton.frame(height: ConnectedTabShape.height) }
 
-            ReviewToggle()
-                .frame(height: ConnectedTabShape.height)
-            NoteToggle(tab: model.selectedTab)
+            PanelToggles(tab: model.selectedTab)
                 .frame(height: ConnectedTabShape.height)
 
             if model.selectedTab?.isBroadcasting == true {
@@ -318,6 +316,12 @@ private struct TabChip: View {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 9))
                     .foregroundStyle(Theme.textSecondary)
+            }
+            // A Tasks board leads with the checklist, like the Tasks button.
+            if tab.root.panes.first?.isTasksBoard == true, tab.root.panes.count == 1 {
+                Image(systemName: "checklist")
+                    .font(.system(size: 12))
+                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
             }
             let agents = tab.root.panes.compactMap { model.registry.status(for: $0.id) }
             // The agents' marks lead; their state follows the name (below).
@@ -576,11 +580,14 @@ private struct AgentBadgeStack: View {
     }
 }
 
-/// "Code" button: shows or hides what changed since the last commit.
-private struct ReviewToggle: View {
+/// Tasks, Code and Notes: one icon group on a gray track. The open panel's icon is a
+/// raised tile with a › pointing the way the panel slides away, so it reads as "click
+/// to close"; the tooltip says so, with the shortcut.
+private struct PanelToggles: View {
     @Environment(AppModel.self) private var model
+    let tab: TerminalTab?
 
-    /// 147, 4k, 12k, 1.3m: short enough for the button (the exact numbers are in the panel).
+    /// 147, 4k, 12k, 1.3m: short enough for a tooltip line.
     static func compact(_ value: Int) -> String {
         switch value {
         case ..<1_000: "\(value)"
@@ -592,69 +599,119 @@ private struct ReviewToggle: View {
     }
 
     var body: some View {
-        let isOpen = model.isReviewPanelOpen
-        let tabID = model.selectedTab?.id
-        let counts = CodeChangeCounter.shared.counts.flatMap { $0.tabID == tabID && ($0.added > 0 || $0.removed > 0) ? $0 : nil }
-        Button {
-            model.toggleReviewPanel()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                Text("Code")
-                if let counts {
-                    // Lines changed since the last commit, counted in the background.
-                    HStack(spacing: 3) {
-                        if counts.added > 0 { Text("+" + Self.compact(counts.added)).foregroundStyle(Theme.done) }
-                        if counts.removed > 0 { Text("−" + Self.compact(counts.removed)).foregroundStyle(Theme.alert) }
-                    }
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                }
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(isOpen ? Theme.accentText : Theme.textTertiary)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(isOpen ? Theme.accentSoft : Theme.paneBackground, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(isOpen ? Theme.accentBorder : Theme.border))
+        let ready = TasksModel.shared.readyCount(workspace: model.selectedWorkspace?.id) ?? 0
+        let counts = CodeChangeCounter.shared.counts.flatMap { $0.tabID == tab?.id && ($0.added > 0 || $0.removed > 0) ? $0 : nil }
+        let hasNote = tab.map { NoteStore.shared.hasNote($0.id) } ?? false
+        let changes = counts.map { counts in
+            [counts.added > 0 ? "+\(Self.compact(counts.added))" : nil, counts.removed > 0 ? "−\(Self.compact(counts.removed))" : nil]
+                .compactMap { $0 }.joined(separator: " ")
         }
-        .buttonStyle(.plain)
-        .help(isOpen ? "Hide code changes (⌘⇧R)" : "Show code changes since the last commit (⌘⇧R)")
-        .accessibilityAddTraits(isOpen ? .isSelected : [])
-        .accessibilityValue(counts.map { "\($0.added) lines added, \($0.removed) removed" } ?? "")
-        // A new tab, or the panel closing, gets its count now rather than at the next tick.
-        .task(id: "\(tabID?.uuidString ?? "")\(isOpen)") { CodeChangeCounter.shared.refreshSoon() }
+        HStack(spacing: 2) {
+            PanelToggle(
+                name: "Tasks", icon: "checklist", shortcut: "⌘⇧K",
+                isOpen: model.isTasksPanelOpen,
+                badge: ready > 0 ? .count(ready) : nil,
+                detail: ready > 0 ? "\(ready) ready" : nil,
+                action: model.toggleTasksPanel
+            )
+            PanelToggle(
+                name: "Code", icon: "chevron.left.forwardslash.chevron.right", shortcut: "⌘⇧R",
+                isOpen: model.isReviewPanelOpen,
+                badge: counts == nil ? nil : .dot(Theme.done),
+                detail: changes.map { "\($0) lines changed" },
+                action: model.toggleReviewPanel
+            )
+            PanelToggle(
+                name: "Notes", icon: "note.text", shortcut: "⌘⇧N",
+                isOpen: model.isNotePanelOpen,
+                badge: hasNote ? .dot(Theme.accent) : nil,
+                detail: hasNote ? "This tab has a note" : nil,
+                action: model.toggleNotePanel
+            )
+        }
+        .padding(3)
+        .background(Theme.chip, in: RoundedRectangle(cornerRadius: 9))
+        .fixedSize()
     }
 }
 
-/// "Notes" button: shows or hides the tab's notes. A dot marks a tab that
-/// has a note while the panel is hidden.
-private struct NoteToggle: View {
-    @Environment(AppModel.self) private var model
-    let tab: TerminalTab?
+/// One icon of the group. Closed: the icon, with a badge when there's something to see.
+/// Open: a raised tile with the icon and a ›, which darkens on hover.
+private struct PanelToggle: View {
+    enum Badge {
+        case count(Int)
+        case dot(Color)
+    }
+
+    let name: String
+    let icon: String
+    let shortcut: String
+    let isOpen: Bool
+    let badge: Badge?
+    /// A second tooltip line: "3 ready", "+12 −4 lines changed".
+    let detail: String?
+    let action: () -> Void
+    @State private var isHovered = false
 
     var body: some View {
-        let isOpen = model.isNotePanelOpen
-        let hasNote = tab.map { NoteStore.shared.hasNote($0.id) } ?? false
-        Button {
-            model.toggleNotePanel()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "note.text")
-                Text("Notes")
-                if hasNote && !isOpen {
-                    Circle().fill(Theme.accent).frame(width: 5, height: 5)
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 13))
+                    .frame(width: 18, height: 18)
+                    .overlay(alignment: .topTrailing) {
+                        if !isOpen { badgeView.offset(x: 6, y: -5) }
+                    }
+                if isOpen {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
                 }
             }
-            .font(.system(size: 12))
-            .foregroundStyle(isOpen ? Theme.accentText : Theme.textTertiary)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(isOpen ? Theme.accentSoft : Theme.paneBackground, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(isOpen ? Theme.accentBorder : Theme.border))
+            .foregroundStyle(isOpen || isHovered ? Theme.textPrimary : Theme.textTertiary)
+            .padding(.horizontal, isOpen ? 9 : 8)
+            .frame(height: 26)
+            .background {
+                if isOpen {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Theme.paneBackground)
+                        .shadow(color: .black.opacity(0.10), radius: 1.5, y: 0.5)
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border))
+                } else if isHovered {
+                    RoundedRectangle(cornerRadius: 6).fill(Theme.hoverRow)
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(isOpen ? "Hide notes (⌘⇧N)" : "Show notes (⌘⇧N)")
+        .onHover { isHovered = $0 }
+        .animation(.snappy(duration: 0.15), value: isOpen)
+        .help((isOpen ? "Close \(name) panel \(shortcut)" : "Show \(name) panel \(shortcut)") + (detail.map { "\n\($0)" } ?? ""))
+        .accessibilityLabel(name)
+        .accessibilityValue(detail ?? "")
+        .accessibilityHint(isOpen ? "Closes the \(name) panel" : "Opens the \(name) panel")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
+    }
+
+    @ViewBuilder private var badgeView: some View {
+        switch badge {
+        case .count(let count):
+            Text(count > 99 ? "99+" : "\(count)")
+                .font(.system(size: 8.5, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 3.5)
+                .frame(minWidth: 13, minHeight: 13)
+                .background(Color(light: 0xC2780A, dark: 0xE0962A), in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.chip, lineWidth: 1.5))
+        case .dot(let color):
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+                .overlay(Circle().strokeBorder(Theme.chip, lineWidth: 1.5))
+                .offset(x: -1, y: 1)
+        case nil:
+            EmptyView()
+        }
     }
 }
 

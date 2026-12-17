@@ -103,6 +103,10 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
     /// The same feed, as changes from what this device has (`RemoteFeature.feedChanges`):
     /// answered with `.feedChanges`, or `.feed` when what it has doesn't line up.
     case feedChanges(paneID: UUID, known: RemoteFeedKnown)
+    /// The picture of a feed item that's an `.image`, by the item's id
+    /// (`RemoteFeature.feedImages`). Answered with `.asset` (as the agent's log has it:
+    /// PNG, JPEG, GIF or WebP).
+    case feedImage(paneID: UUID, itemID: String)
 
     case newTab(workspaceID: UUID, command: String?)
     case closeTab(tabID: UUID)
@@ -170,7 +174,7 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
     public var needsFullAccess: Bool {
         switch self {
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .searchHistory,
-             .note, .noteAsset, .changes, .diff, .listFiles, .readFile, .feed, .feedChanges, .registerPushToken,
+             .note, .noteAsset, .changes, .diff, .listFiles, .readFile, .feed, .feedChanges, .feedImage, .registerPushToken,
              .setNotifications, .relayAccess, .browserFrame, .received, .workspaceIcon:
             false
         // Cookies are sign-ins, and a stream reaches anything the Mac can.
@@ -198,7 +202,7 @@ public enum RemoteRequest: Codable, Sendable, Equatable {
         // The transcript comes from the agent's log, which the server reads itself: it
         // shows while the app is closed, like the terminal.
         case .hello, .pair, .subscribeOverview, .openTerminal, .closeTerminal, .fitTerminal,
-             .typeText, .pasteImage, .searchHistory, .registerPushToken, .setNotifications, .feed, .feedChanges, .relayAccess,
+             .typeText, .pasteImage, .searchHistory, .registerPushToken, .setNotifications, .feed, .feedChanges, .feedImage, .relayAccess,
              .received, .openStream, .checkCertificate, .workspaceIcon:
             false
         }

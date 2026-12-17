@@ -1,4 +1,5 @@
 import SwiftUI
+import NemsProtocol
 
 /// Menu bar commands and the default shortcuts from the spec.
 struct NemsCommands: Commands {
@@ -37,6 +38,8 @@ struct NemsCommands: Commands {
             Button("New Browser Tab") { model.openBrowserTab(url: nil) }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
             Button("New iOS & iPadOS Simulator Tab") { model.openSimulator(asTab: true) }
+            Button("New Task") { model.newTaskInCurrentProject() }
+                .keyboardShortcut("n", modifiers: [.command, .option])
             Divider()
             Button("Reopen Closed Tab") { model.reopenClosedTab() }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
@@ -54,6 +57,15 @@ struct NemsCommands: Commands {
             .disabled(model.selectedTab == nil)
         }
 
+        CommandGroup(replacing: .importExport) {
+            Button("Export Tasks…") {
+                let tasks = TasksModel.shared
+                let board = model.selectedTab.flatMap { $0.root.pane($0.focusedPaneID)?.tasksBoard?.projectID }
+                tasks.exportRequest = TasksModel.ExportRequest(projectID: board ?? tasks.project(forWorkspace: model.selectedWorkspace?.id)?.id)
+            }
+            Button("Import Tasks…") { TasksModel.shared.chooseImport() }
+        }
+
         CommandGroup(after: .textEditing) {
             Divider()
             Button("Find…") { model.startFind() }
@@ -67,6 +79,10 @@ struct NemsCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button(model.isReviewPanelOpen ? "Hide Code" : "Show Code") { model.toggleReviewPanel() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+            Button(model.isTasksPanelOpen ? "Hide Tasks" : "Show Tasks") { model.toggleTasksPanel() }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+            Button("Tasks Board") { model.openTasksBoard() }
+                .keyboardShortcut("t", modifiers: [.command, .option])
             NotesArchiveMenuItem()
             ScheduledTasksMenuItem()
             FindEverywhereMenuItem()

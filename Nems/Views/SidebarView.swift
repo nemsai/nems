@@ -667,7 +667,7 @@ private struct AgentRow: View {
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text([status.agent, status.message ?? status.title].compactMap { $0 }.joined(separator: " · "))
+                Text([status.agent, TasksModel.shared.task(forPane: entry.paneID)?.key, status.message ?? status.title].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)

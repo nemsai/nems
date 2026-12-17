@@ -30,7 +30,8 @@ public enum NemsServerMain {
             remotePort: isCopy ? nil : PairingInvitation.defaultPort,
             advertisesAsThisMac: !isCopy,
             privateDirectory: NemsPaths.dataDirectory,
-            scheduledDirectory: NemsPaths.dataDirectory.appending(path: "scheduled", directoryHint: .isDirectory)
+            scheduledDirectory: NemsPaths.dataDirectory.appending(path: "scheduled", directoryHint: .isDirectory),
+            tasksDirectory: NemsPaths.dataDirectory
         )
         do {
             try server.start()

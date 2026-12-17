@@ -37,6 +37,9 @@ nonisolated final class ServerClient: @unchecked Sendable {
     /// A tapped pane attached: commands reported right after are from before. On the
     /// connection's queue.
     var onTappedAttach: (@Sendable (UUID) -> Void)?
+    /// Answers to task calls, on the connection's queue, so they never wait for the main
+    /// thread. Set once, before start.
+    var onTasksResponse: (@Sendable (TasksResponse) -> Void)?
     /// Called on the main actor when the connection comes up or goes down.
     var onConnectionChange: (@MainActor @Sendable (Bool) -> Void)?
 
@@ -143,6 +146,10 @@ nonisolated final class ServerClient: @unchecked Sendable {
             if isTapped { onTappedOutput?(id, bytes) }
         case .control:
             guard let message = try? frame.decodeMessage(ServerMessage.self) else { return }
+            if case .tasks(let response) = message, let onTasksResponse {
+                onTasksResponse(response)
+                return
+            }
             if case .attached(let info) = message {
                 let isTapped = lock.withLock {
                     replaying.insert(info.id)

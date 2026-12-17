@@ -37,6 +37,13 @@ public final class NemsServer: @unchecked Sendable {
     /// Scheduled tasks; nil when the server keeps no data for them.
     var scheduler: Scheduler?
     private let scheduledDirectory: URL?
+    /// Tasks (projects, tasks, templates); nil when the server keeps no data for them.
+    var tasks: TasksService?
+    private let tasksDirectory: URL?
+    /// Runs task calls off `queue`, one at a time.
+    private let tasksQueue = DispatchQueue(label: "dev.nems.server.tasks", qos: .userInitiated)
+    /// Clients that asked for `tasksEvent`s.
+    private var tasksSubscribers: Set<ObjectIdentifier> = []
     private let remoteDirectory: URL?
     private let remotePort: UInt16?
     private let advertisesAsThisMac: Bool
@@ -64,9 +71,11 @@ public final class NemsServer: @unchecked Sendable {
         advertisesAsThisMac: Bool = false,
         privateDirectory: URL? = nil,
         scheduledDirectory: URL? = nil,
+        tasksDirectory: URL? = nil,
         shell: String? = nil
     ) {
         self.scheduledDirectory = scheduledDirectory
+        self.tasksDirectory = tasksDirectory
         self.privateDirectory = privateDirectory
         self.historyIndexPath = historyIndexPath
         self.remoteDirectory = remoteDirectory
@@ -125,6 +134,17 @@ public final class NemsServer: @unchecked Sendable {
                 scheduler = Scheduler(server: self, directory: scheduledDirectory,
                                       nemsTool: shellIntegrationDirectory?.appending(path: "bin/nems"))
                 scheduler?.start()
+            }
+            if let tasksDirectory {
+                do {
+                    let service = TasksService(store: try TaskStore(dataDirectory: tasksDirectory))
+                    service.onEvent = { [weak self] event in
+                        self?.queue.async { self?.publishTasksEvent(event) }
+                    }
+                    tasks = service
+                } catch {
+                    FileHandle.standardError.write(Data("Could not open tasks: \(error)\n".utf8))
+                }
             }
         }
     }
@@ -262,6 +282,7 @@ public final class NemsServer: @unchecked Sendable {
             sessions[id]?.attachedClients.remove(key)
         }
         pendingAgentControl = pendingAgentControl.filter { $0.value != key }
+        tasksSubscribers.remove(key)
         scheduler?.clientDisconnected(key)
         if client.appSince != nil { remote?.appDisconnected() }
     }
@@ -344,7 +365,7 @@ public final class NemsServer: @unchecked Sendable {
     /// sessions, typing, history, the sandbox's own settings or remote access.
     static func isAllowedFromPane(_ message: ClientMessage, pane: UUID) -> Bool {
         switch message {
-        case .hello, .agentControl: true
+        case .hello, .agentControl, .tasks: true
         case .agentHook(let id, _): id == pane
         default: false
         }
@@ -407,6 +428,7 @@ public final class NemsServer: @unchecked Sendable {
             if let session = sessions[id] { discardPreviousOutput(of: session) }
 
         case .describeSession(let id, let meta):
+            sessions[id]?.workspaceID = meta.workspaceID
             historyIndex?.describe(id, meta)
 
         case .searchHistory(let requestID, let query):
@@ -516,6 +538,59 @@ public final class NemsServer: @unchecked Sendable {
                 return
             }
             scheduler.handle(request, from: client, key: key)
+
+        case .tasks(let request):
+            handleTasks(request, from: client, key: key)
+        }
+    }
+
+    // MARK: - Tasks
+
+    private func handleTasks(_ request: TasksRequest, from client: Client, key: ObjectIdentifier) {
+        let connection = client.connection
+        guard let tasks, !client.isRemote else {
+            connection.send(ServerMessage.tasks(TasksResponse(requestID: request.id, reply: nil, error: TaskError(.storage, "Tasks aren't available in this server."))))
+            return
+        }
+        if case .subscribe = request.operation { tasksSubscribers.insert(key) }
+        let actor = tasksActor(for: request, from: client)
+        let sandboxed = client.paneSession != nil
+        tasksQueue.async {
+            let result = tasks.perform(request.operation, actor: actor, sandboxed: sandboxed)
+            let response: TasksResponse
+            switch result {
+            case .success(let reply): response = TasksResponse(requestID: request.id, reply: reply, error: nil)
+            case .failure(let error): response = TasksResponse(requestID: request.id, reply: nil, error: error)
+            }
+            connection.send(ServerMessage.tasks(response))
+        }
+    }
+
+    /// Who a task call is from: the app is the user; a pane's agent is that agent (its
+    /// pane, workspace and name from the session); a tool outside Nems is what it says,
+    /// `mcp` or `cli`, never the user or an agent.
+    func tasksActor(for request: TasksRequest, from client: Client) -> TaskActor {
+        if client.appSince != nil, client.paneSession == nil { return .user }
+        let claimed = request.actor
+        let paneID = client.paneSession ?? claimed?.paneID.flatMap(UUID.init(uuidString:))
+        var actor = TaskActor(kind: claimed?.kind == .mcp ? .mcp : .cli, client: claimed?.client)
+        if let paneID, let session = sessions[paneID] {
+            actor.paneID = paneID.uuidString
+            actor.workspaceID = session.workspaceID?.uuidString
+            if let agent = session.detectedAgent ?? session.publishedAgent {
+                actor.kind = .agent
+                actor.name = AgentCatalog.displayName(for: agent)
+            }
+        } else if client.paneSession != nil {
+            actor.kind = .agent
+        }
+        return actor
+    }
+
+    private func publishTasksEvent(_ event: TasksEvent) {
+        let frame = Frame.message(ServerMessage.tasksEvent(event))
+        for key in tasksSubscribers {
+            clients[key]?.connection.send(frame)
         }
     }
 
@@ -995,6 +1070,8 @@ public final class NemsServer: @unchecked Sendable {
         var agentReportedByShell = false
         /// Agent identified from the foreground job (catalog id, e.g. "codex").
         var detectedAgent: String?
+        /// The workspace the app shows it in (`describeSession`).
+        var workspaceID: UUID?
         var publishedAgent: String?
         var identifiedLeader: pid_t?
         /// The program asked for bracketed paste (`ESC[?2004h`), so typed text can be

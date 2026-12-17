@@ -73,6 +73,45 @@ struct AgentFeedReaderTests {
     }
 
     /// Typed while Claude Code works: logged as a queued command, not a user message.
+    @Test func claudeImagesTheUserAttachedAndTheAgentLookedAt() throws {
+        // A 3×2 PNG.
+        let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP4z8AAQQxwFgBB0gX7h/C5SAAAAABJRU5ErkJggg=="))
+        func image(_ data: Data) -> [String: Any] {
+            ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": data.base64EncodedString()]]
+        }
+        let user = "11111111-1111-1111-1111-111111111111"
+        let result = "22222222-2222-2222-2222-222222222222"
+        let log = lines([
+            ["type": "user", "uuid": user, "message": ["role": "user", "content": [
+                ["type": "text", "text": "What's this? [Image #1]"], image(png),
+            ]]],
+            ["type": "assistant", "uuid": "a1", "parentUuid": user, "message": ["role": "assistant", "content": [
+                ["type": "tool_use", "id": "r1", "name": "Read", "input": ["file_path": "/p/shot.png"]],
+            ]]],
+            ["type": "user", "uuid": result, "message": ["role": "user", "content": [
+                ["type": "tool_result", "tool_use_id": "r1", "content": [image(png)]],
+            ]]],
+        ])
+        let items = AgentFeedReader.feed(fromLines: log, agent: "claude", directory: "/p")
+        #expect(items.map(\.content) == [
+            .userMessage("What's this? [Image #1]"),
+            .image(fromUser: true, width: 3, height: 2),
+            .toolCall(title: "Read shot.png", detail: nil, isError: false),
+            .image(fromUser: false, width: 3, height: 2),
+        ])
+        #expect(items[1].id == "\(user)-1")
+        #expect(items[3].id == "\(result)-0-0")
+
+        let file = FileManager.default.temporaryDirectory.appending(path: "feed-images-\(UUID().uuidString).jsonl")
+        try log.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(AgentFeedReader.image(itemID: items[1].id, fromFileAt: file, agent: "claude") == png)
+        #expect(AgentFeedReader.image(itemID: items[3].id, fromFileAt: file, agent: "claude") == png)
+        #expect(AgentFeedReader.image(itemID: "\(user)-0", fromFileAt: file, agent: "claude") == nil)
+        #expect(AgentFeedReader.image(itemID: "\(result)-0-1", fromFileAt: file, agent: "claude") == nil)
+        #expect(AgentFeedReader.image(itemID: "../etc", fromFileAt: file, agent: "claude") == nil)
+    }
+
     @Test func claudeMessagesTypedWhileWorking() {
         func queued(_ uuid: String, _ prompt: Any, origin: String?, mode: String = "prompt", at time: String) -> [String: Any] {
             var attachment: [String: Any] = ["type": "queued_command", "commandMode": mode, "prompt": prompt]

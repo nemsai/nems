@@ -227,9 +227,9 @@ final class RemoteAccessController {
                 branch: model.branches[workspace.id],
                 groupID: workspace.groupID,
                 // Simulator panes are for this Mac only: a tab of nothing else isn't sent.
-                tabs: workspace.tabs.filter { tab in tab.root.panes.contains { !$0.isSimulator } }.map { tab in
+                tabs: workspace.tabs.filter { tab in tab.root.panes.contains { !$0.isMacOnly } }.map { tab in
                     // Laid out without them, so the others fill the room on the phone.
-                    let root = tab.root.panes.filter(\.isSimulator).reduce(tab.root) { $0.removing($1.id) ?? $0 }
+                    let root = tab.root.panes.filter(\.isMacOnly).reduce(tab.root) { $0.removing($1.id) ?? $0 }
                     var frames: [UUID: RemoteRect] = [:]
                     Self.layout(root, in: .whole, into: &frames)
                     let panes = root.panes
@@ -269,7 +269,7 @@ final class RemoteAccessController {
                     )
                 },
                 selectedTabID: workspace.selectedTabID.flatMap { id in
-                    workspace.tabs.first { $0.id == id }?.root.panes.contains { !$0.isSimulator } == true ? id : nil
+                    workspace.tabs.first { $0.id == id }?.root.panes.contains { !$0.isMacOnly } == true ? id : nil
                 },
                 terminalColors: Self.terminalColors(for: workspace),
                 // Only the id: the phone asks for the picture when it hasn't got it.
@@ -318,7 +318,7 @@ final class RemoteAccessController {
 
     /// A simulator pane isn't sent to devices; one asked for by id was never shown there.
     private func refuseIfOnlyOnMac(_ paneID: UUID) throws {
-        if AppModel.shared.paneContext(paneID)?.pane.isSimulator == true {
+        if AppModel.shared.paneContext(paneID)?.pane.isMacOnly == true {
             throw RemoteAnswerError("That pane is only on your Mac.")
         }
     }

@@ -45,6 +45,7 @@ struct MainWindowView: View {
         .sheet(isPresented: $model.isShowingWelcome) {
             WelcomeFlowView()
         }
+        .modifier(TasksSheets())
         // The tour at first launch, once nothing else asks for the window.
         .onAppear { showWelcomeIfNew() }
         .onChange(of: model.restoreOffer == nil) { showWelcomeIfNew() }

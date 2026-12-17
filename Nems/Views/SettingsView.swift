@@ -23,6 +23,9 @@ struct SettingsView: View {
             AgentToolsSettingsView()
                 .tabItem { Label("Agents", systemImage: "sparkles") }
                 .tag("agents")
+            TasksSettingsView()
+                .tabItem { Label("Tasks", systemImage: "checklist") }
+                .tag("tasks")
             SandboxProfilesSettingsView()
                 .tabItem { Label("Sandbox", systemImage: "shield.lefthalf.filled") }
                 .tag("sandbox")

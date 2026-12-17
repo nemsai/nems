@@ -47,6 +47,7 @@ public enum NemsCLIMain {
             case "browser": try browser(rest, json: json)
             case "sim", "simulator": try simulator(rest, json: json)
             case "mcp": NemsMCPServer.run()
+            case "task", "tasks": try TasksCLI.run(rest, json: json)
             case "report":
                 guard !rest.isEmpty else { throw UsageError("nems report \"<text>\"") }
                 finish(try request(.report(text: try text(rest[...]))))
@@ -55,6 +56,12 @@ public enum NemsCLIMain {
             }
         } catch let error as UsageError {
             fail("nems: \(error.message)", code: 2)
+        } catch let error as TaskError {
+            if json {
+                FileHandle.standardError.write(Data((TasksJSON.string(TasksJSON.error(error)) + "\n").utf8))
+                exit(1)
+            }
+            fail("nems: \(error.message)")
         } catch {
             fail("nems: \(error)")
         }
@@ -79,7 +86,9 @@ public enum NemsCLIMain {
                                        click, type…). `nems browser help` lists them.
       nems sim <command>               The iOS Simulator pane of your tab (open, device,
                                        list). `nems sim help` says how to tap in it.
-      nems mcp                         The same browser tools as an MCP server (stdio).
+      nems task <command>              Projects and tasks (list, show, next, add, set,
+                                       link, comment…). `nems task help` lists them.
+      nems mcp                         The browser and task tools as an MCP server (stdio).
 
     <tab> is a handle from `nems list` or `nems run`, or a tab's title. Use - as the
     text to read it from standard input.

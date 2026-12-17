@@ -87,6 +87,7 @@ final class TerminalRegistry {
     private init() {
         let client = ServerClient.shared
         client.onMessage = { message in TerminalRegistry.shared.handle(message) }
+        client.onTasksResponse = { response in TasksConnection.shared.received(response) }
         client.onConnectionChange = { connected in TerminalRegistry.shared.connectionChanged(connected) }
     }
 
@@ -288,6 +289,7 @@ final class TerminalRegistry {
             serverProtocolVersion = version
             RemoteAccessController.shared.serverConnected()
             ScheduledTasks.shared.connected()
+            TasksModel.shared.connected()
 
         case .sessions(let sessions):
             serverSessionCount = sessions.filter(\.isRunning).count
@@ -360,6 +362,12 @@ final class TerminalRegistry {
 
         case .scheduler(let event):
             ScheduledTasks.shared.handle(event)
+
+        case .tasks(let response):
+            TasksConnection.shared.received(response)
+
+        case .tasksEvent(let event):
+            TasksModel.shared.handle(event)
 
         case .historyResults(let requestID, let hits):
             FindEverywhere.shared.received(requestID: requestID, hits: hits)

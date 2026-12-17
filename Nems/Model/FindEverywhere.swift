@@ -3,7 +3,7 @@ import NemsProtocol
 import Observation
 
 /// "Find everywhere" (⌘⇧F): terminal output and commands of every session, indexed by
-/// the background server, plus tab notes and archived notes.
+/// the background server, plus tab notes, archived notes and tasks.
 @Observable
 final class FindEverywhere {
     static let shared = FindEverywhere()
@@ -31,7 +31,7 @@ final class FindEverywhere {
 
     enum Kind: String, CaseIterable, Identifiable {
         // Agent sessions aren't searched for now; their output isn't listed either.
-        case everything, commands, output, notes
+        case everything, commands, output, notes, tasks
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -39,6 +39,7 @@ final class FindEverywhere {
             case .commands: "Commands"
             case .output: "Output"
             case .notes: "Notes"
+            case .tasks: "Tasks"
             }
         }
     }
@@ -66,7 +67,7 @@ final class FindEverywhere {
         groups.filter { $0.agent == nil }.flatMap { group in group.hits.reversed().filter { !$0.isCommand }.map { (group, $0) } }
     }
 
-    var totalCount: Int { commands.count + outputHits.count + notes.count }
+    var totalCount: Int { commands.count + outputHits.count + notes.count + epics.count + tasks.count }
 
     /// A matching note: the note of an open tab, or an archived one.
     struct NoteHit: Identifiable, Equatable {
@@ -110,6 +111,10 @@ final class FindEverywhere {
     private(set) var groups: [SessionGroup] = []
     private(set) var notes: [NoteHit] = []
     private(set) var commands: [CommandHit] = []
+    /// Tasks whose key, title or description match, from the task store.
+    private(set) var tasks: [TaskSummary] = []
+    /// Epics whose name or description match (they're all loaded already).
+    private(set) var epics: [TaskEpic] = []
     private(set) var isSearching = false
 
     /// The hit opened in the replay, with lines around it.
@@ -119,6 +124,7 @@ final class FindEverywhere {
     @ObservationIgnored weak var model: AppModel?
     @ObservationIgnored private var searchID = UUID()
     @ObservationIgnored private var replayID = UUID()
+    @ObservationIgnored private var tasksSearchID = UUID()
 
     private init() {}
 
@@ -131,6 +137,8 @@ final class FindEverywhere {
         // what is listed.
         notes = text.isEmpty || agent != nil ? [] : searchNotes(text)
         commands = text.isEmpty || agent != nil ? [] : searchCommands(text)
+        searchTasks(text)
+        epics = searchEpics(text)
         searchStartedAt = Date()
         guard !text.isEmpty else {
             groups = []
@@ -211,6 +219,68 @@ final class FindEverywhere {
                     count: match.entry.count
                 )
             }
+    }
+
+    /// Tasks matching the key, title or description; only the workspace's project when a
+    /// workspace is chosen. Answered by the server, so they arrive a moment later.
+    private func searchTasks(_ text: String) {
+        let id = UUID()
+        tasksSearchID = id
+        guard !text.isEmpty, agent == nil else {
+            tasks = []
+            return
+        }
+        let projectID: String?
+        if let workspaceID {
+            guard let project = TasksModel.shared.project(forWorkspace: workspaceID) else {
+                tasks = []
+                return
+            }
+            projectID = project.id
+        } else {
+            projectID = nil
+        }
+        let since = dateRange.since
+        Task { @MainActor in
+            let reply = try? await TasksModel.shared.call(.listTasks(TaskQuery(projectID: projectID, text: text, changedSince: since, limit: 20)))
+            guard id == self.tasksSearchID else { return }
+            if case .tasks(let found, _)? = reply { self.tasks = found } else { self.tasks = [] }
+        }
+    }
+
+    private func searchEpics(_ text: String) -> [TaskEpic] {
+        guard !text.isEmpty, agent == nil else { return [] }
+        let projectIDs: [String]
+        if let workspaceID {
+            guard let project = TasksModel.shared.project(forWorkspace: workspaceID) else { return [] }
+            projectIDs = [project.id]
+        } else {
+            projectIDs = TasksModel.shared.projects.map(\.id)
+        }
+        let words = text.lowercased().split(separator: " ")
+        let since = dateRange.since
+        return projectIDs.flatMap { TasksModel.shared.epics(of: $0) }.filter { epic in
+            if let since, epic.updatedAt < since { return false }
+            let haystack = "\(epic.name) \(epic.description)".lowercased()
+            return words.allSatisfy { haystack.contains($0) }
+        }
+        .prefix(10).map { $0 }
+    }
+
+    /// Opens an epic: its project's board, with the epic in the drawer.
+    func open(_ epic: TaskEpic) {
+        AppModel.shared.openTasksBoard(projectID: epic.projectID)
+        TasksModel.shared.openEpicID = epic.id
+        model?.openMainWindow?()
+        NSApp.activate()
+    }
+
+    /// Opens a task: its project's board, with the task in the drawer.
+    func open(_ task: TaskSummary) {
+        AppModel.shared.openTasksBoard(projectID: task.projectID)
+        TasksModel.shared.openTaskID = task.id
+        model?.openMainWindow?()
+        NSApp.activate()
     }
 
     /// Puts a command on the prompt of the pane in front, ready to run.

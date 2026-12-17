@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 /// The readable feed of an agent pane (spec 7.3): what the user said, what the agent
 /// answered, the commands it ran and the files it changed, read from the agent's own
@@ -93,7 +94,14 @@ public enum AgentFeedReader {
                         toolNames[toolID] = name
                     }
                     items.append(RemoteFeedItem(id: id, at: at, content: content))
+                case "image" where type == "user":
+                    // Attached to their message ("[Image #1]").
+                    items.append(RemoteFeedItem(id: id, at: at, content: claudeImage(block, fromUser: true)))
                 case "tool_result" where block["is_error"] as? Bool != true:
+                    // What the agent looked at: an image file it read, a screenshot.
+                    for (number, image) in claudeImageBlocks(in: block).enumerated() {
+                        items.append(RemoteFeedItem(id: "\(id)-\(number)", at: at, content: claudeImage(image, fromUser: false)))
+                    }
                     // The user's side of a question or a plan: what they picked.
                     guard let toolID = block["tool_use_id"] as? String,
                           let reply = claudeReply(to: toolNames[toolID], result: resultText(block["content"])) else { continue }
@@ -230,6 +238,71 @@ public enum AgentFeedReader {
         guard !text.isEmpty, !text.hasPrefix("<"), !text.hasPrefix("Caveat:") else { return nil }
         if text.hasPrefix("[Request interrupted") { return nil }
         return clip(text, 4000)
+    }
+
+    // MARK: - Claude Code images
+
+    /// The image blocks a tool's result carries (Read of a picture, a screenshot).
+    static func claudeImageBlocks(in toolResult: [String: Any]) -> [[String: Any]] {
+        (toolResult["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "image" }
+    }
+
+    /// An image block as a feed item: its size only, read from the picture's header.
+    static func claudeImage(_ block: [String: Any], fromUser: Bool) -> RemoteFeedItem.Content {
+        let size = imageData(of: block).flatMap(pixelSize)
+        return .image(fromUser: fromUser, width: size?.width, height: size?.height)
+    }
+
+    /// The picture in an image block (`source.type` "base64").
+    static func imageData(of block: [String: Any]) -> Data? {
+        guard let source = block["source"] as? [String: Any], source["type"] as? String == "base64",
+              let base64 = source["data"] as? String else { return nil }
+        return Data(base64Encoded: base64)
+    }
+
+    /// The picture of the `.image` item `itemID` in the Claude Code log at `url`, from
+    /// anywhere in the log (a phone may ask for one it kept after the log grew past
+    /// `window`). Nil for other agents' logs and for ids that aren't an image.
+    public static func image(itemID: String, fromFileAt url: URL, agent: String) -> Data? {
+        guard agent != "codex", agent != "grok",
+              let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return nil }
+        // "<record uuid>-<block>" for an attached one, "<record uuid>-<block>-<n>" for one
+        // in a tool's result. The uuid has dashes of its own: it's the first 36 characters.
+        guard itemID.count > 37, UUID(uuidString: String(itemID.prefix(36))) != nil else { return nil }
+        let uuid = String(itemID.prefix(36))
+        let indexes = itemID.dropFirst(37).split(separator: "-").compactMap { Int($0) }
+        guard (1...2).contains(indexes.count) else { return nil }
+        // Only the lines with the uuid are parsed: the record, and those that point at it.
+        let needle = Data(uuid.utf8)
+        var searchFrom = data.startIndex
+        while let found = data.range(of: needle, in: searchFrom..<data.endIndex) {
+            let lineStart = data[..<found.lowerBound].lastIndex(of: 0x0A).map { $0 + 1 } ?? data.startIndex
+            let lineEnd = data[found.upperBound...].firstIndex(of: 0x0A) ?? data.endIndex
+            searchFrom = lineEnd
+            guard let record = (try? JSONSerialization.jsonObject(with: Data(data[lineStart..<lineEnd]))) as? [String: Any],
+                  record["uuid"] as? String == uuid,
+                  let blocks = (record["message"] as? [String: Any])?["content"] as? [[String: Any]],
+                  blocks.indices.contains(indexes[0]) else { continue }
+            let block = blocks[indexes[0]]
+            if indexes.count == 1 {
+                return block["type"] as? String == "image" ? imageData(of: block) : nil
+            }
+            let images = claudeImageBlocks(in: block)
+            return images.indices.contains(indexes[1]) ? imageData(of: images[indexes[1]]) : nil
+        }
+        return nil
+    }
+
+    /// Width and height in pixels, from the picture's header.
+    static func pixelSize(of data: Data) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else { return nil }
+        // Turned photos (EXIF orientation 5–8) show with the sides swapped.
+        if let orientation = properties[kCGImagePropertyOrientation] as? Int, orientation >= 5 { return (height, width) }
+        return (width, height)
     }
 
     // MARK: - Codex

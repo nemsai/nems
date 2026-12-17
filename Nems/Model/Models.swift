@@ -125,6 +125,7 @@ struct TerminalTab: Codable, Identifiable, Equatable {
 enum SidePanel: String, Codable {
     case code
     case notes
+    case tasks
 }
 
 /// A terminal in a tab. Its id is also the id of the session in the background server.
@@ -153,12 +154,26 @@ struct Pane: Codable, Identifiable, Equatable {
     /// Folded away to a rail or a header row; it keeps its place in the split and its
     /// process keeps running. Nil (from older saves) is shown.
     var isHidden: Bool?
+    /// Set for a Tasks board pane (a Tasks tab): a project's board instead of a
+    /// terminal. Has no session in the server.
+    var tasksBoard: TasksBoardPage?
+    /// The task the agent in this pane works on ("Work on this"): its key shows on the pane.
+    var taskID: String?
 
     var isBrowser: Bool { browser != nil }
     var hidden: Bool { isHidden == true }
     var isSimulator: Bool { simulator != nil }
-    /// A terminal, with a session in the server: neither a browser nor a simulator.
-    var isTerminal: Bool { browser == nil && simulator == nil }
+    var isTasksBoard: Bool { tasksBoard != nil }
+    /// Shown on this Mac only, never on a paired iPhone or iPad.
+    var isMacOnly: Bool { simulator != nil || tasksBoard != nil }
+    /// A terminal, with a session in the server: not a browser, simulator or board.
+    var isTerminal: Bool { browser == nil && simulator == nil && tasksBoard == nil }
+}
+
+/// Which project a Tasks board shows, and how.
+struct TasksBoardPage: Codable, Equatable {
+    var projectID: String?
+    var isList: Bool?
 }
 
 /// What a browser pane shows, saved so it comes back after a relaunch.
@@ -235,6 +250,7 @@ struct AppState: Codable, Equatable {
     /// Width of the notes panel, in points.
     var notePanelWidth: Double?
     var reviewPanelWidth: Double?
+    var tasksPanelWidth: Double?
     /// "Always restart" and "Never ask" choices for commands after a reboot.
     var restartRules: [RestartRule]?
     /// Sandbox profiles shared across workspaces (spec 5.1).

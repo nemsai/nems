@@ -34,7 +34,7 @@ struct AgentToolsSettingsView: View {
             } header: {
                 Text("MCP server")
             } footer: {
-                Text("`nems mcp` offers the browser commands as MCP tools (browser_open, browser_snapshot, browser_click…), and sim_open and sim_device for the iOS Simulator pane. Agents started in a Nems pane drive the panes of their tab. Other MCP clients can use the command above.")
+                Text("`nems mcp` offers the browser commands as MCP tools (browser_open, browser_snapshot, browser_click…), sim_open and sim_device for the iOS Simulator pane, and tasks_list, tasks_get, tasks_update… for your Tasks. Agents started in a Nems pane drive the panes of their tab. Other MCP clients can use the command above.")
                     .foregroundStyle(.secondary)
             }
 

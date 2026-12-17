@@ -700,6 +700,11 @@ public struct RemoteFeedItem: Codable, Sendable, Equatable, Identifiable {
         case edit(path: String, added: Int, removed: Int, preview: [RemoteDiff.Line])
         /// "Wants to run a command": answered by typing into the pane.
         case approval(title: String, command: String?, choices: [RemoteChoice])
+        /// A picture in the conversation: one the agent looked at (an image file it read, a
+        /// screenshot) or one the user attached. Only its size comes with the feed, so the
+        /// phone can make room for it; the picture itself is asked for by the item's id
+        /// (`feedImage`, `RemoteFeature.feedImages`). Older phones read it as `.unknown`.
+        case image(fromUser: Bool, width: Int?, height: Int?)
         /// Something a newer Mac sends that this build can't show.
         case unknown
     }

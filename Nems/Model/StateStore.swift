@@ -15,18 +15,40 @@ final class StateStore {
         self.url = url
     }
 
+    /// Never loses a file it can't read (say, one written by a newer build): it is kept
+    /// aside as `state.json.unreadable-<date>`, and the backup is only ever replaced by a
+    /// file that loaded, so starting empty can't overwrite the last good state.
     func load() -> AppState {
+        let fileManager = FileManager.default
         for candidate in [url, backupURL] {
-            guard let data = try? Data(contentsOf: candidate) else { continue }
+            guard fileManager.fileExists(atPath: candidate.path) else { continue }
             do {
+                let data = try Data(contentsOf: candidate)
                 let state = try JSONDecoder().decode(AppState.self, from: data)
                 lastSaved = state
+                // Only a main file that loaded may become the backup on the first save.
+                if candidate != url { didBackUp = true }
                 return state
             } catch {
                 logger.error("Could not read \(candidate.lastPathComponent): \(error.localizedDescription)")
+                if candidate == url { keepAside(candidate) }
             }
         }
+        // Nothing loaded: leave the backup as it is.
+        didBackUp = true
         return AppState()
+    }
+
+    private func keepAside(_ file: URL) {
+        let stamp = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "-")
+        let aside = file.deletingLastPathComponent()
+            .appending(path: "\(file.lastPathComponent).unreadable-\(stamp)")
+        do {
+            try FileManager.default.copyItem(at: file, to: aside)
+            logger.error("Kept the unreadable state as \(aside.lastPathComponent)")
+        } catch {
+            logger.error("Could not keep the unreadable state: \(error.localizedDescription)")
+        }
     }
 
     /// Schedules a save; bursts of changes are written once.
@@ -48,7 +70,8 @@ final class StateStore {
     /// Writes happen here, in order: off the main thread, except when quitting.
     private let writer = DispatchQueue(label: "dev.nems.state", qos: .utility)
     /// The file the app started with becomes the backup once, on the first save: copying
-    /// it on every save cost a file copy per change.
+    /// it on every save cost a file copy per change. Set from the start when that file
+    /// didn't load (see `load`), so a bad file never replaces a good backup.
     private var didBackUp = false
 
     private func write(_ state: AppState, waiting: Bool = false) {

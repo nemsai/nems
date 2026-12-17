@@ -13,6 +13,9 @@ struct MarkdownNoteEditor: NSViewRepresentable {
     var baseFolder: URL
     var text: String
     var onChange: ((String) -> Void)?
+    /// Saves a pasted or dropped image somewhere else than the note's `assets/` folder
+    /// (a task's attachments): given the bytes and a name, answers the path to insert.
+    var imageSaver: ((Data, String) -> String?)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onChange: onChange)
@@ -30,6 +33,7 @@ struct MarkdownNoteEditor: NSViewRepresentable {
         let textView = NoteTextView(frame: .zero)
         textView.tabID = tabID
         textView.baseFolder = baseFolder
+        textView.imageSaver = imageSaver
         textView.isEditable = isEditable
         textView.isRichText = true
         textView.importsGraphics = false
@@ -174,6 +178,7 @@ extension Notification.Name {
 final class NoteTextView: NSTextView {
     var tabID = UUID()
     var baseFolder = URL(fileURLWithPath: NSTemporaryDirectory())
+    var imageSaver: ((Data, String) -> String?)?
 
     /// ⌘↩ checks or unchecks the to-do on each selected line; a line without one gets one.
     /// ⌘+ and ⌘- change the note text size, ⌘0 resets it.
@@ -442,6 +447,15 @@ final class NoteTextView: NSTextView {
     private func insertImages(from pasteboard: NSPasteboard) -> Bool {
         let files = Self.imageFiles(on: pasteboard)
         var saved: [String] = []
+        if let imageSaver {
+            for file in files {
+                if let data = try? Data(contentsOf: file), let path = imageSaver(data, file.lastPathComponent) { saved.append(path) }
+            }
+            if files.isEmpty, let png = Self.pngData(from: pasteboard), let path = imageSaver(png, "image-\(UUID().uuidString.prefix(8)).png") {
+                saved.append(path)
+            }
+            return insertSaved(saved)
+        }
         let assets = NoteStore.assetsFolder(for: tabID)
         for file in files {
             let name = "\(UUID().uuidString.prefix(8))-\(file.lastPathComponent)"
@@ -455,6 +469,10 @@ final class NoteTextView: NSTextView {
                 saved.append("assets/\(name)")
             }
         }
+        return insertSaved(saved)
+    }
+
+    private func insertSaved(_ saved: [String]) -> Bool {
         guard !saved.isEmpty else { return false }
         let insertion = NSMutableAttributedString()
         for path in saved {
@@ -488,6 +506,8 @@ final class NoteTextView: NSTextView {
 // MARK: - Markdown ⇄ attributed text
 
 enum NoteMarkup {
+    /// The file of a task attachment (`nems-attachment://<id>` images), set by the task view.
+    nonisolated(unsafe) static var attachmentResolver: ((String) -> URL?)?
     /// Marks a checkbox attachment; the value is whether it is checked.
     static let checkboxKey = NSAttributedString.Key("nems.note.checkbox")
     /// Marks a bullet attachment; the value is the Markdown marker it stands for ("-", "*", "+").
@@ -540,7 +560,8 @@ enum NoteMarkup {
     private static let typedCheckboxPattern = regex(#"(?m)^([ \t]*)(?:[-*+] |\x{FFFC} )?\[([ xX]?)\] "#)
     /// "- ", "* " or "+ " at the start of a line, unless a to-do follows.
     private static let bulletPattern = regex(#"(?m)^([ \t]*)([-*+]) (?!\[[ xX]?\] )"#)
-    private static let imagePattern = regex(#"!\[([^\]\n]*)\]\(([^)\s]+)\)"#)
+    /// `![alt](path)`, `![alt](<path with spaces>)`, or a bare path with spaces (older notes).
+    private static let imagePattern = regex(#"!\[([^\]\n]*)\]\((<[^>\n]+>|[^)\n]+)\)"#)
 
     // MARK: Loading
 
@@ -564,7 +585,8 @@ enum NoteMarkup {
         }
         for match in imagePattern.matches(in: markdown, range: whole) {
             let alt = (markdown as NSString).substring(with: match.range(at: 1))
-            let path = (markdown as NSString).substring(with: match.range(at: 2))
+            var path = (markdown as NSString).substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
+            if path.hasPrefix("<"), path.hasSuffix(">") { path = String(path.dropFirst().dropLast()) }
             replacements.append((match.range, image(path: path, alt: alt, baseFolder: baseFolder)))
         }
         for (range, replacement) in replacements.sorted(by: { $0.0.location > $1.0.location }) {
@@ -610,8 +632,11 @@ enum NoteMarkup {
 
     static func image(path: String, alt: String, baseFolder: URL) -> NSAttributedString {
         let attachment = NSTextAttachment()
-        let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : baseFolder.appending(path: path)
-        if let image = NSImage(contentsOf: url) {
+        let url = path.hasPrefix("nems-attachment://")
+            ? attachmentResolver?(String(path.dropFirst("nems-attachment://".count))) ?? baseFolder.appending(path: "missing")
+            : path.hasPrefix("/") ? URL(fileURLWithPath: path) : baseFolder.appending(path: path)
+        // Task images are usually preloaded off the main thread (TaskImages); notes' are small.
+        if let image = TaskImages.image(url) {
             attachment.image = image
             let maxWidth: CGFloat = 280
             let scale = min(1, maxWidth / max(image.size.width, 1))
@@ -645,7 +670,8 @@ enum NoteMarkup {
                     result += marker
                 } else if let path = attributed.attribute(imageKey, at: index, effectiveRange: nil) as? String {
                     let alt = attributed.attribute(imageAltKey, at: index, effectiveRange: nil) as? String ?? ""
-                    result += "![\(alt)](\(path))"
+                    // A path with spaces goes in <…>, so Markdown readers still see an image.
+                    result += path.contains(" ") ? "![\(alt)](<\(path)>)" : "![\(alt)](\(path))"
                 }
             }
         }

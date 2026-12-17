@@ -1,7 +1,7 @@
 import Foundation
 
 /// Bumped whenever the wire format or message shapes change incompatibly.
-public let nemsProtocolVersion = 21
+public let nemsProtocolVersion = 22
 
 /// Everything needed to start a new terminal session in the server.
 public struct SessionSpec: Codable, Sendable, Equatable {
@@ -147,6 +147,8 @@ public enum ClientMessage: Codable, Sendable, Equatable {
     case remote(Data)
     /// Scheduled tasks: from the app, and from `nems approvals` in a scheduled run.
     case scheduler(SchedulerRequest)
+    /// Tasks: a call to the task store, answered with `ServerMessage.tasks`.
+    case tasks(TasksRequest)
 }
 
 /// Control messages sent from the server to a client.
@@ -177,5 +179,9 @@ public enum ServerMessage: Codable, Sendable, Equatable {
     case remote(Data)
     /// Scheduled tasks: their state to the app, and answers to `nems approvals`.
     case scheduler(SchedulerEvent)
+    /// The answer to a `ClientMessage.tasks` request.
+    case tasks(TasksResponse)
+    /// Tasks changed (to every client that sent `TasksOperation.subscribe`).
+    case tasksEvent(TasksEvent)
     case error(String)
 }

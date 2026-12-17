@@ -39,6 +39,11 @@ struct PaneLayoutView: View {
                     NotePanel(tab: tab)
                         .frame(width: panelWidth)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else if tab.sidePanel == .tasks {
+                    notesDivider(availableWidth: geometry.size.width)
+                    TasksPanel(workspace: workspace, tab: tab)
+                        .frame(width: panelWidth)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
             // Over the panes rather than in their row, so zooming it to the whole tab only
@@ -50,19 +55,46 @@ struct PaneLayoutView: View {
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            // A task opened from the panel or a board: a drawer over the tab.
+            .overlay(alignment: .trailing) {
+                if let taskID = TasksModel.shared.openTaskID, showsTasks {
+                    TaskDetailDrawer(taskID: taskID)
+                        .frame(width: min(600, geometry.size.width - 40))
+                        .transition(.move(edge: .trailing))
+                        .id(taskID)
+                } else if let epicID = TasksModel.shared.openEpicID, showsTasks {
+                    EpicDrawer(epicID: epicID)
+                        .frame(width: min(600, geometry.size.width - 40))
+                        .transition(.move(edge: .trailing))
+                        .id(epicID)
+                }
+            }
+            .animation(.snappy(duration: 0.2), value: TasksModel.shared.openTaskID)
+            .animation(.snappy(duration: 0.2), value: TasksModel.shared.openEpicID)
         }
         .padding(12)
         .background(Theme.windowBackground.opacity(Theme.surfaceOpacity))
     }
 
-    /// The width of the panel that is open: notes and review each keep their own.
+    /// The tab shows tasks (its panel, or a board), so a task opens over it.
+    private var showsTasks: Bool {
+        tab.sidePanel == .tasks || tab.root.panes.contains(where: \.isTasksBoard)
+    }
+
+    /// The width of the panel that is open: notes, review and tasks each keep their own.
     private var panelWidth: Double {
-        tab.sidePanel == .code ? model.reviewPanelWidth : model.notePanelWidth
+        switch tab.sidePanel {
+        case .code: model.reviewPanelWidth
+        case .tasks: model.tasksPanelWidth
+        default: model.notePanelWidth
+        }
     }
 
     private func savePanelWidth(_ width: Double?) {
         if tab.sidePanel == .code {
             model.state.reviewPanelWidth = width
+        } else if tab.sidePanel == .tasks {
+            model.state.tasksPanelWidth = width
         } else {
             model.state.notePanelWidth = width
         }
@@ -263,6 +295,7 @@ struct PaneView: View {
     let tab: TerminalTab
     /// Where another pane being dragged over this one would land.
     @State private var dropZone: PaneDropZone?
+    @State private var isTaskTarget = false
 
     var body: some View {
         let isFocused = tab.focusedPaneID == pane.id
@@ -297,6 +330,24 @@ struct PaneView: View {
             .onChange(of: model.draggingPaneID) { _, dragged in
                 if dragged == nil { dropZone = nil }
             }
+            // A task dragged from the panel or a board: drop it here to work on it.
+            .overlay {
+                if TasksModel.shared.draggingTaskID != nil, pane.isTerminal {
+                    ZStack {
+                        TaskDropCatcher(onTargetChange: { isTaskTarget = $0 }) { id in
+                            TasksModel.shared.draggingTaskID = nil
+                            model.work(on: id, droppedOn: pane.id)
+                        }
+                        if isTaskTarget {
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(Theme.accentSoft)
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.accent, lineWidth: 1.5))
+                                .overlay(Text("Work on this here").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accentText))
+                                .allowsHitTesting(false)
+                        }
+                    }
+                }
+            }
             .overlay {
                 if tab.isBroadcasting && tab.root.panes.count > 1 {
                     RoundedRectangle(cornerRadius: 10)
@@ -307,7 +358,9 @@ struct PaneView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if pane.isBrowser {
+        if pane.isTasksBoard {
+            TasksBoardView(pane: pane, workspace: workspace, tab: tab)
+        } else if pane.isBrowser {
             BrowserPaneView(pane: pane, workspace: workspace, tab: tab)
         } else if pane.isSimulator {
             SimulatorPaneView(pane: pane, tab: tab)
@@ -448,6 +501,21 @@ private struct PaneHeader: View {
                 Color.clear.frame(width: 0, height: 0)
             }
             .help("\(terminal.displayDirectory) — double-click to copy, right-click to open in Finder")
+            if let task = TasksModel.shared.task(forPane: pane.id) {
+                Button {
+                    TasksModel.shared.openTaskID = task.id
+                } label: {
+                    Text(task.key)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Theme.accentText)
+                        .padding(.horizontal, 6)
+                        .frame(height: 18)
+                        .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 4))
+                }
+                .buttonStyle(.plain)
+                .help("Working on \(task.key): \(task.title)")
+                .layoutPriority(1)
+            }
             if let policy = terminal.spec.sandbox {
                 SandboxBadge(policy: policy, pane: pane, workspace: workspace)
             }
