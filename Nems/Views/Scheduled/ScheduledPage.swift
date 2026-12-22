@@ -666,36 +666,25 @@ private struct RunOutputView: View {
             if run.outcome == .needsYou, let question = run.question {
                 QuestionBanner(run: run, question: question)
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    if hiddenLines > 0 {
-                        Text("\(hiddenLines.formatted()) earlier lines aren't shown here. Copy or Open as tab has all of it.")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(EdgeInsets(top: 12, leading: 16, bottom: 0, trailing: 16))
-                    }
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                            Text(line.isEmpty ? " " : line)
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(color(line, index: index + hiddenLines, count: lines.count + hiddenLines))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id(index)
-                        }
-                    }
-                    .padding(16)
-                    if isLoaded, lines.isEmpty {
-                        Text(run.outcome == .skipped ? "This run was skipped: \(run.summary ?? "")" : "No output.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .padding(16)
-                    }
+            VStack(spacing: 0) {
+                if hiddenLines > 0 {
+                    Text("\(hiddenLines.formatted()) earlier lines aren't shown here. Copy or Open as tab has all of it.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(EdgeInsets(top: 12, leading: 16, bottom: 0, trailing: 16))
                 }
-                .onChange(of: lines.count) { _, count in
-                    // Follows the end while it runs.
-                    if run.outcome.isActive, count > 0 { proxy.scrollTo(count - 1, anchor: .bottom) }
+                if isLoaded, lines.isEmpty {
+                    Text(run.outcome == .skipped ? "This run was skipped: \(run.summary ?? "")" : "No output.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    // One text view, so a selection can run across lines and be copied.
+                    RunOutputText(lines: lines, hiddenLines: hiddenLines, isActive: run.outcome.isActive) {
+                        color($0, index: $1, count: $2)
+                    }
                 }
             }
             .background(Theme.paneBackground)

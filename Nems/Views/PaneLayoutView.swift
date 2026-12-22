@@ -404,6 +404,8 @@ struct PaneView: View {
                 // A blank pane says why: still connecting, or a command on its way back.
                 if let phase = model.restartPhases[pane.id] {
                     PaneProgressBadge(text: phase == .queued ? "Waiting to restart…" : "Restarting…")
+                } else if model.restartingCommands.contains(pane.id) {
+                    PaneProgressBadge(text: "Restarting…")
                 } else if terminal.attachState != .attached {
                     PaneProgressBadge(text: "Connecting…", delay: .milliseconds(400))
                 }
@@ -556,6 +558,9 @@ private struct PaneHeader: View {
                     get: { terminal.spec.sandbox != nil },
                     set: { model.setSandboxed($0, pane: pane.id) }
                 ))
+                if let title = model.restartCommandTitle(pane.id) {
+                    Button(title) { model.restartCommand(pane.id) }
+                }
                 Button("Restart Shell") { model.restartShell(pane.id) }
                 Divider()
                 Button("Open in Finder") { terminal.openDirectoryInFinder() }
@@ -631,16 +636,28 @@ private struct PaneHeader: View {
     }
 
     @ViewBuilder private var branchChip: some View {
-        if let branch = model.branches[workspace.id] {
-            Text(branch)
+        if let branch = model.branch(forPane: pane.id, in: workspace) {
+            // A long branch name is cut in the middle (its prefix and ticket number stay)
+            // rather than crowding out the rest of the title.
+            Text(Self.shortBranch(branch))
                 .font(Theme.mono)
                 .foregroundStyle(Theme.textTertiary)
                 .lineLimit(1)
                 .fixedSize()
+                .help("Branch \(branch)")
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(Theme.chip, in: RoundedRectangle(cornerRadius: 5))
         }
+    }
+
+    /// At most 24 characters (the font is monospaced, so a fixed width), keeping both
+    /// ends: "feature/NEMS-…-header-branch".
+    static func shortBranch(_ branch: String) -> String {
+        let limit = 24
+        guard branch.count > limit else { return branch }
+        let head = (limit - 1) / 2
+        return branch.prefix(head) + "…" + branch.suffix(limit - 1 - head)
     }
 
     private var isZoomed: Bool { tab.zoomedPaneID == pane.id }
@@ -874,14 +891,19 @@ private struct AgentHeaderLabel: View {
     }
 
     private func state(withTime: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(agent.stateLabel)
-                .fontWeight(agent.state == .blocked ? .semibold : .regular)
+        // Only what needs the user is spelled out (needs you, error); working, done and
+        // idle are plain from the indicator beside the name.
+        let showsWord = agent.state == .blocked || agent.state == .error
+        return HStack(spacing: 4) {
+            if showsWord {
+                Text(agent.stateLabel)
+                    .fontWeight(agent.state == .blocked ? .semibold : .regular)
+            }
             if let progress = agent.progress {
                 Text("\(progress)%")
             }
             if withTime {
-                Text("·")
+                if showsWord || agent.progress != nil { Text("·") }
                 ElapsedText(since: agent.since)
             }
         }

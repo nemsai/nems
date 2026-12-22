@@ -274,6 +274,33 @@ final class TasksModel {
         Task { await perform(.updateTask(id: taskID, title: nil, description: nil, status: status, sortKey: nil, moveBetween: nil, expectedUpdatedAt: nil)) }
     }
 
+    /// Sets several tasks to `status` as one change: a single undo puts each back
+    /// where it was.
+    func setStatus(of tasks: [TaskSummary], to status: TaskStatus, undo: UndoManager?) {
+        let changing = tasks.filter { $0.status != status }
+        guard !changing.isEmpty else { return }
+        let old = changing.map { ($0.id, $0.status) }
+        undo?.registerUndo(withTarget: self) { model in model.restoreStatuses(old, from: status, undo: undo) }
+        undo?.setActionName(status == .done ? "Mark All Done" : "Status Change")
+        Task {
+            for task in changing {
+                await perform(.updateTask(id: task.id, title: nil, description: nil, status: status, sortKey: nil, moveBetween: nil, expectedUpdatedAt: nil))
+            }
+        }
+    }
+
+    private func restoreStatuses(_ statuses: [(String, TaskStatus)], from status: TaskStatus, undo: UndoManager?) {
+        undo?.registerUndo(withTarget: self) { model in
+            model.setStatus(of: statuses.compactMap { model.summary($0.0) }, to: status, undo: undo)
+        }
+        undo?.setActionName(status == .done ? "Mark All Done" : "Status Change")
+        Task {
+            for (id, old) in statuses {
+                await perform(.updateTask(id: id, title: nil, description: nil, status: old, sortKey: nil, moveBetween: nil, expectedUpdatedAt: nil))
+            }
+        }
+    }
+
     func setTitle(_ taskID: String, to title: String, from old: String, undo: UndoManager?) {
         guard title != old, !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         undo?.registerUndo(withTarget: self) { model in model.setTitle(taskID, to: old, from: title, undo: undo) }

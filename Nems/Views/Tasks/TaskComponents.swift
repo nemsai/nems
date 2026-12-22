@@ -224,13 +224,15 @@ struct ProjectBadge: View {
 /// A plain bordered button like the design's ("Open board", "Work on this").
 struct TaskOutlineButtonStyle: ButtonStyle {
     var isProminent = false
+    /// Small enough for a column or group header.
+    var isCompact = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: isProminent ? .semibold : .regular))
+            .font(.system(size: isCompact ? 11 : 12, weight: isProminent ? .semibold : (isCompact ? .medium : .regular)))
             .foregroundStyle(isProminent ? Color(nsColor: .windowBackgroundColor) : Theme.textPrimary)
-            .padding(.horizontal, 10)
-            .frame(height: 26)
+            .padding(.horizontal, isCompact ? 7 : 10)
+            .frame(height: isCompact ? 20 : 26)
             .background(isProminent ? Theme.textPrimary : Theme.paneBackground, in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isProminent ? .clear : Theme.border))
             .opacity(configuration.isPressed ? 0.75 : 1)

@@ -41,6 +41,8 @@ final class AppModel {
 
     /// Current git branch per workspace.
     private(set) var branches: [UUID: String] = [:]
+    /// The branch of each folder a pane is in, by folder; "" when it isn't in a repo.
+    private(set) var folderBranches: [String: String] = [:]
     /// Something the user is renaming in an alert.
     var renameRequest: RenameRequest?
     /// Workspace whose name is being edited in place in the sidebar.
@@ -711,6 +713,8 @@ final class AppModel {
     private(set) var restartPhases: [UUID: RestartPhase] = [:]
     /// How many restarts the current round has had, for "3 of 13".
     private(set) var restartRoundTotal = 0
+    /// Panes whose command is stopping to start again ("Restart Command").
+    var restartingCommands: Set<UUID> = []
 
     private func queueRestart(_ command: String, in paneID: UUID) {
         if restartPhases.isEmpty { restartRoundTotal = 0 }
@@ -1320,6 +1324,8 @@ final class AppModel {
         terminal.onFocus = { [weak self] id in self?.paneFocused(id) }
         terminal.onCloseRequest = { [weak self] id in self?.closePane(id) }
         terminal.view.onSplit = { [weak self, id = terminal.id] axis, before in self?.split(axis, pane: id, before: before, via: "right_click") }
+        terminal.view.restartCommandTitle = { [weak self, id = terminal.id] in self?.restartCommandTitle(id) }
+        terminal.view.onRestartCommand = { [weak self, id = terminal.id] in self?.restartCommand(id) }
         terminal.onFontSizeChange = { [weak self] id, size in self?.paneFontSizeChanged(id, size) }
         terminal.onDirectoryChange = { [weak self] id, path in self?.paneDirectoryChanged(id, path) }
         terminal.historyScope = { [weak self] id in self?.historyScope(forPane: id) }
@@ -2228,6 +2234,20 @@ final class AppModel {
 
     private func paneDirectoryChanged(_ id: UUID, _ path: String) {
         updatePane(id) { $0.workingDirectory = path }
+        // The header shows the new folder's branch now, not at the next poll.
+        guard folderBranches[path] == nil else { return }
+        Task { @MainActor [weak self] in
+            let branch = await Task.detached(priority: .userInitiated) { GitInfo.branch(at: path) ?? "" }.value
+            self?.folderBranches[path] = branch
+        }
+    }
+
+    /// The branch of the folder a pane is in (a pane can `cd` into another repo or a
+    /// worktree); the workspace's until that folder has been read.
+    func branch(forPane id: UUID, in workspace: Workspace) -> String? {
+        guard let folder = registry.existingTerminal(id)?.currentDirectory,
+              let branch = folderBranches[folder] else { return branches[workspace.id] }
+        return branch.isEmpty ? nil : branch
     }
 
     private func paneExited(_ id: UUID, status: Int32) {
@@ -2297,12 +2317,16 @@ final class AppModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 let folders = self.state.workspaces.map { ($0.id, $0.path) }
-                let result = await Task.detached(priority: .utility) {
-                    Dictionary(uniqueKeysWithValues: folders.compactMap { id, path in
+                let paneFolders = Set(self.registry.terminals.values.compactMap(\.currentDirectory))
+                let (result, byFolder) = await Task.detached(priority: .utility) {
+                    let byWorkspace = Dictionary(uniqueKeysWithValues: folders.compactMap { id, path in
                         GitInfo.branch(at: path).map { (id, $0) }
                     })
+                    let byFolder = Dictionary(uniqueKeysWithValues: paneFolders.map { ($0, GitInfo.branch(at: $0) ?? "") })
+                    return (byWorkspace, byFolder)
                 }.value
                 if result != self.branches { self.branches = result }
+                if byFolder != self.folderBranches { self.folderBranches = byFolder }
                 try? await Task.sleep(for: .seconds(3))
             }
         }

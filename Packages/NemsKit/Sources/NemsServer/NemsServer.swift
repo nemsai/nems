@@ -950,6 +950,20 @@ public final class NemsServer: @unchecked Sendable {
         publishAgentStatus(of: session)
     }
 
+    /// A new command at the prompt replaces whatever ran before it in the pane, so a
+    /// finished agent's `done` or `error` (kept past its exit, see above) goes too.
+    /// Otherwise the next command (`composer update`) shows as that agent, still done.
+    private func dropFinishedAgent(of session: Session) {
+        dropTransientRecords(of: session)
+        if session.screenAgent != nil {
+            session.screenAgent = nil
+            publishRemoteAgentStatus(of: session)
+        }
+        guard !session.records.isEmpty else { return }
+        session.records.removeAll()
+        publishAgentStatus(of: session)
+    }
+
     private func publishAgentStatus(of session: Session) {
         let status = session.aggregatedStatus()
         if status != session.agent {
@@ -988,6 +1002,7 @@ public final class NemsServer: @unchecked Sendable {
             state.isAtPrompt = false
             state.buffer = nil
             state.cursor = nil
+            dropFinishedAgent(of: session)
         case .commandFinished(let status):
             state.runningCommand = nil
             if var command = session.pendingCommand {

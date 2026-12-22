@@ -90,6 +90,7 @@ struct TasksBoardView: View {
                     Button("\(other.name)  \(other.key)") { model.setBoard(pane.id, projectID: other.id) }
                 }
                 Divider()
+                Button("Rename \(project.name)…") { editingProject = project }
                 Button("New Project…") { tasks.newProject = TasksModel.NewProjectRequest(workspaceID: nil) }
             } label: {
                 HStack(spacing: 8) {
@@ -284,6 +285,17 @@ private struct BoardColumn: View {
                 Text(status.label).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                 Text("\(tasks.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.textSecondary)
                 Spacer()
+                if status == .inReview, !tasks.isEmpty {
+                    Button {
+                        TasksModel.shared.setStatus(of: tasks, to: .done, undo: undoManager)
+                    } label: {
+                        Label("All done", systemImage: "checkmark")
+                            .labelStyle(.titleAndIcon)
+                            .imageScale(.small)
+                    }
+                    .buttonStyle(TaskOutlineButtonStyle(isCompact: true))
+                    .help(tasks.count == 1 ? "Mark this task done" : "Mark all \(tasks.count) tasks in review done")
+                }
                 Button {
                     adding = true
                     addFocused = true
@@ -549,8 +561,9 @@ extension TaskSummary {
 }
 
 /// Rename a project, change its key, or link it to a workspace.
-private struct ProjectSettingsSheet: View {
+struct ProjectSettingsSheet: View {
     let project: TaskProject
+    @FocusState private var nameFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @State private var name = ""
@@ -563,6 +576,7 @@ private struct ProjectSettingsSheet: View {
             Text("Project Settings").font(.system(size: 15, weight: .semibold))
             Form {
                 TextField("Name", text: $name)
+                    .focused($nameFocused)
                 TextField("Key", text: $key)
                     .font(.system(size: 13, design: .monospaced))
                 Picker("Workspace", selection: $workspaceID) {
@@ -591,10 +605,15 @@ private struct ProjectSettingsSheet: View {
             name = project.name
             key = project.key
             workspaceID = project.workspaceID
+            nameFocused = true
         }
     }
 
     private func save() {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+            problem = "The project needs a name."
+            return
+        }
         Task {
             do {
                 _ = try await TasksModel.shared.call(.updateProject(id: project.id, name: name, key: key.uppercased(), workspaceID: .some(workspaceID)))

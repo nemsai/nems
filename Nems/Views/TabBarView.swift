@@ -600,11 +600,13 @@ private struct PanelToggles: View {
 
     var body: some View {
         let ready = TasksModel.shared.readyCount(workspace: model.selectedWorkspace?.id) ?? 0
-        let counts = CodeChangeCounter.shared.counts.flatMap { $0.tabID == tab?.id && ($0.added > 0 || $0.removed > 0) ? $0 : nil }
+        let counts = CodeChangeCounter.shared.counts.flatMap { $0.tabID == tab?.id && $0.hasChanges ? $0 : nil }
         let hasNote = tab.map { NoteStore.shared.hasNote($0.id) } ?? false
         let changes = counts.map { counts in
-            [counts.added > 0 ? "+\(Self.compact(counts.added))" : nil, counts.removed > 0 ? "−\(Self.compact(counts.removed))" : nil]
+            let lines = [counts.added > 0 ? "+\(Self.compact(counts.added))" : nil, counts.removed > 0 ? "−\(Self.compact(counts.removed))" : nil]
                 .compactMap { $0 }.joined(separator: " ")
+            let files = counts.files > 0 ? "\(counts.files) file\(counts.files == 1 ? "" : "s") changed\(counts.newFiles > 0 ? " (\(counts.newFiles) new)" : "")" : nil
+            return [files, lines.isEmpty ? nil : "\(lines) lines"].compactMap { $0 }.joined(separator: " · ")
         }
         HStack(spacing: 2) {
             PanelToggle(
@@ -618,7 +620,7 @@ private struct PanelToggles: View {
                 name: "Code", icon: "chevron.left.forwardslash.chevron.right", shortcut: "⌘⇧R",
                 isOpen: model.isReviewPanelOpen,
                 badge: counts == nil ? nil : .dot(Theme.done),
-                detail: changes.map { "\($0) lines changed" },
+                detail: changes,
                 action: model.toggleReviewPanel
             )
             PanelToggle(
@@ -629,6 +631,8 @@ private struct PanelToggles: View {
                 action: model.toggleNotePanel
             )
         }
+        // A switched tab is counted now, not at the next tick (its dot would be missing).
+        .task(id: tab?.id) { CodeChangeCounter.shared.refreshSoon() }
         .padding(3)
         .background(Theme.chip, in: RoundedRectangle(cornerRadius: 9))
         .fixedSize()

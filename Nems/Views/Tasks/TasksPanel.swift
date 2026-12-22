@@ -142,6 +142,16 @@ struct TasksPanel: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.accentText)
                     .help("Give all \(items.count) ready tasks to one agent, one at a time")
+                } else if title == "In review" {
+                    Button {
+                        TasksModel.shared.setStatus(of: items, to: .done, undo: undoManager)
+                    } label: {
+                        Label("All done", systemImage: "checkmark")
+                            .labelStyle(.titleAndIcon)
+                            .imageScale(.small)
+                    }
+                    .buttonStyle(TaskOutlineButtonStyle(isCompact: true))
+                    .help(items.count == 1 ? "Mark this task done" : "Mark all \(items.count) tasks in review done")
                 } else if let note {
                     Text(note)
                         .font(.system(size: 11))
@@ -203,6 +213,7 @@ struct ProjectSwitcher: View {
     let selected: TaskProject?
     let workspace: Workspace?
     let onPick: (String) -> Void
+    @State private var editingProject: TaskProject?
 
     var body: some View {
         Menu {
@@ -218,6 +229,9 @@ struct ProjectSwitcher: View {
                 }
             }
             if !tasks.projects.isEmpty { Divider() }
+            if let selected {
+                Button("Rename \(selected.name)…") { editingProject = selected }
+            }
             Button("New Project…") {
                 tasks.newProject = TasksModel.NewProjectRequest(workspaceID: workspace.flatMap { tasks.project(forWorkspace: $0.id) == nil ? $0.id : nil })
             }
@@ -239,7 +253,8 @@ struct ProjectSwitcher: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .fixedSize()
-        .help("Switch project")
+        .help("Switch or rename the project")
+        .sheet(item: $editingProject) { ProjectSettingsSheet(project: $0) }
     }
 }
 

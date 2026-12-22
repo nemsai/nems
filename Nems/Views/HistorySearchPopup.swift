@@ -43,6 +43,8 @@ struct HistorySearchPopup: View {
     @Bindable var terminal: PaneTerminal
     /// Tallest the list may get, so the popup fits where it is shown.
     var maximumListHeight: CGFloat = 300
+    /// Measured row heights by position; the selected row wraps to show the whole command.
+    @State private var rowHeights: [Int: CGFloat] = [:]
 
     var body: some View {
         // Results and selection live on the terminal, so re-rendering the popup while
@@ -89,7 +91,9 @@ struct HistorySearchPopup: View {
                         // redraws when the results change under it.
                         VStack(spacing: 0) {
                             ForEach(results.indices, id: \.self) { index in
-                                row(results[index], isSelected: index == terminal.historySearchSelection)
+                                let isSelected = index == terminal.historySearchSelection
+                                row(results[index], isSelected: isSelected)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeights[index] = $0 }
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         terminal.historySearchSelection = index
@@ -100,7 +104,7 @@ struct HistorySearchPopup: View {
                         .padding(4)
                     }
                     // As tall as its rows, up to the space available.
-                    .frame(height: min(CGFloat(results.count) * 26 + 8, maximumListHeight))
+                    .frame(height: min(results.indices.reduce(8) { $0 + (rowHeights[$1] ?? 26) }, maximumListHeight))
                     .onChange(of: terminal.historySearchSelection) { _, index in
                         proxy.scrollTo(index)
                     }
@@ -121,13 +125,16 @@ struct HistorySearchPopup: View {
         .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
     }
 
+    /// One line per command, except the selected one, which wraps so the whole command
+    /// can be read before inserting it.
     private func row(_ match: HistoryMatch, isSelected: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(match.entry.command)
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
+                .lineLimit(isSelected ? nil : 1)
                 .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: isSelected)
             Spacer(minLength: 8)
             Text(details(for: match))
                 .font(.system(size: 11))
@@ -136,7 +143,9 @@ struct HistorySearchPopup: View {
                 .fixedSize()
         }
         .padding(.horizontal, 8)
-        .frame(height: 26)
+        .padding(.vertical, isSelected ? 6 : 0)
+        .frame(minHeight: 26)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(isSelected ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 

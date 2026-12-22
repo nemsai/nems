@@ -12,6 +12,9 @@ final class NemsTerminalView: TerminalView {
     /// Split this pane from its right-click menu. `before` puts the new pane on the left
     /// (or above) instead of the right (or below).
     var onSplit: ((_ axis: SplitAxis, _ before: Bool) -> Void)?
+    /// "Restart “npm run dev”" when the pane runs a command that can be restarted.
+    var restartCommandTitle: (() -> String?)?
+    var onRestartCommand: (() -> Void)?
 
     private var pinch: CGFloat = 0
 
@@ -63,6 +66,10 @@ final class NemsTerminalView: TerminalView {
         add("Copy", #selector(copy(_:)), symbol: "doc.on.doc", enabled: hasSelection)
         add("Paste", #selector(menuPaste(_:)), symbol: "doc.on.clipboard", enabled: Self.clipboardHasContent)
         menu.addItem(.separator())
+        if let title = restartCommandTitle?() {
+            add(title, #selector(restartCommand(_:)), symbol: "arrow.clockwise")
+            menu.addItem(.separator())
+        }
         add("Split Right", #selector(splitRight(_:)), symbol: "rectangle.righthalf.inset.filled", key: "d")
         add("Split Left", #selector(splitLeft(_:)), symbol: "rectangle.lefthalf.inset.filled",
             key: String(UnicodeScalar(UInt16(NSLeftArrowFunctionKey))!), modifiers: [.command, .option, .control])
@@ -82,6 +89,7 @@ final class NemsTerminalView: TerminalView {
         }
     }
 
+    @objc private func restartCommand(_ sender: Any?) { onRestartCommand?() }
     @objc private func splitRight(_ sender: Any?) { onSplit?(.horizontal, false) }
     @objc private func splitLeft(_ sender: Any?) { onSplit?(.horizontal, true) }
     @objc private func splitDown(_ sender: Any?) { onSplit?(.vertical, false) }

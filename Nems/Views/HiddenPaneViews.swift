@@ -70,6 +70,9 @@ struct HiddenPaneFold: View {
             if pane.isTerminal {
                 Button("Mark as Seen") { model.markHiddenPaneSeen(pane.id) }
                     .disabled(state == .quiet)
+                if let title = model.restartCommandTitle(pane.id) {
+                    Button(title) { model.restartCommand(pane.id) }
+                }
             }
             Divider()
             Button("Close Pane") { model.closePane(pane.id) }
